@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from './lib/supabase';
 import { applyJuFilterAndCompress } from './lib/juFilter';
-import { Instagram, Lock, LogOut, MessageCircle, Upload, X } from 'lucide-react';
+import { Instagram, Lock, LogOut, MessageCircle, Upload, X, Save } from 'lucide-react';
 
 const DEFAULT_SETTINGS = {
   brand_name: 'Ju Cake & Bake',
@@ -29,6 +29,7 @@ export default function App() {
   const [categories, setCategories] = useState([]);
   const [items, setItems] = useState([]);
   const [activeCat, setActiveCat] = useState('all');
+  const [selectedItem, setSelectedItem] = useState(null);
 
   // Admin state
   const [isAdminRoute, setIsAdminRoute] = useState(() => window.location.pathname.startsWith('/admin'));
@@ -37,6 +38,7 @@ export default function App() {
   const [password, setPassword] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [uploadingId, setUploadingId] = useState(null);
+  const [editingItem, setEditingItem] = useState(null);
 
   useEffect(() => {
     localStorage.setItem('ju_lang', lang);
@@ -46,6 +48,17 @@ export default function App() {
     const onPop = () => setIsAdminRoute(window.location.pathname.startsWith('/admin'));
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setSelectedItem(null);
+        setEditingItem(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   const loadData = async () => {
@@ -93,6 +106,31 @@ export default function App() {
     e.preventDefault();
     const { error } = await supabase.from('site_settings').upsert({ ...settings, id: 1 });
     setStatusMsg(error ? error.message : 'Kaydedildi.');
+  };
+
+  const saveItemDetails = async (e) => {
+    e.preventDefault();
+    if (!editingItem) return;
+    const { error } = await supabase
+      .from('menu_items')
+      .update({
+        name_tr: editingItem.name_tr,
+        name_en: editingItem.name_en,
+        description_tr: editingItem.description_tr || '',
+        description_en: editingItem.description_en || '',
+        price_single: editingItem.price_single === '' ? null : Number(editingItem.price_single),
+        price_whole: editingItem.price_whole === '' ? null : Number(editingItem.price_whole),
+        ask_price: !!editingItem.ask_price,
+      })
+      .eq('id', editingItem.id);
+
+    if (error) {
+      setStatusMsg(error.message);
+    } else {
+      setStatusMsg(`${editingItem.name_tr} güncellendi.`);
+      setEditingItem(null);
+      await loadData();
+    }
   };
 
   const uploadItemPhoto = async (item, file, useFilter = true) => {
@@ -205,15 +243,15 @@ export default function App() {
             <button className="bg-[#5E2C27] text-[#F7F3EE] px-5 py-2 text-sm">Kaydet</button>
           </form>
 
-          {/* Menü Fotoğraf Yükleme (Ju Filtreli) */}
+          {/* Menü Ürünleri, Detay & Fotoğraf Yükleme */}
           <section className="border border-[#DFD6CC] bg-[#FAF7F2] p-6 space-y-4">
             <h2 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">
-              Menü Ürünleri &amp; Otomatik Ju Filtresi (FR-2)
+              Menü Ürünleri, Açıklamalar &amp; Fotoğraflar
             </h2>
             <div className="divide-y divide-[#DFD6CC]">
               {items.map((item) => (
                 <div key={item.id} className="py-3 flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 min-w-[200px]">
                     {item.image_url ? (
                       <img src={item.image_url} alt={item.name_tr} className="w-12 h-12 object-cover border border-[#DFD6CC]" />
                     ) : (
@@ -223,24 +261,131 @@ export default function App() {
                       <div className="font-body-serif text-sm">{item.name_tr}</div>
                       <div className="text-xs text-[#2C2623]/60">
                         {item.ask_price ? 'Fiyat sorunuz' : `${item.price_single ?? '-'} TL`}
+                        {item.description_tr ? ' · Açıklama var' : ''}
                       </div>
                     </div>
                   </div>
-                  <label className="cursor-pointer inline-flex items-center gap-1.5 border border-[#7A9E7E] text-[#5E2C27] px-3 py-1.5 text-xs">
-                    <Upload className="w-3.5 h-3.5" />
-                    {uploadingId === item.id ? 'İşleniyor...' : 'Foto Yükle (Ju Filtre)'}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => e.target.files?.[0] && uploadItemPhoto(item, e.target.files[0], true)}
-                    />
-                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingItem({ ...item })}
+                      className="border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-1.5 text-xs hover:border-[#5E2C27]"
+                    >
+                      Düzenle
+                    </button>
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 border border-[#7A9E7E] text-[#5E2C27] px-3 py-1.5 text-xs">
+                      <Upload className="w-3.5 h-3.5" />
+                      {uploadingId === item.id ? 'İşleniyor...' : 'Foto Yükle'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => e.target.files?.[0] && uploadItemPhoto(item, e.target.files[0], true)}
+                      />
+                    </label>
+                  </div>
                 </div>
               ))}
             </div>
           </section>
         </main>
+
+        {/* CMS Ürün Detay Düzenleme Modalı */}
+        {editingItem && (
+          <div
+            className="fixed inset-0 z-50 bg-[#2C2623]/40 backdrop-blur-[2px] flex items-center justify-center p-4"
+            onClick={() => setEditingItem(null)}
+          >
+            <form
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={saveItemDetails}
+              className="w-full max-w-lg bg-[#FAF7F2] border border-[#DFD6CC] p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            >
+              <div className="flex justify-between items-center border-b border-[#DFD6CC] pb-3">
+                <h3 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">Ürün Düzenle</h3>
+                <button type="button" onClick={() => setEditingItem(null)}><X className="w-4 h-4" /></button>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs mb-1 text-[#2C2623]/70">Ad (TR)</label>
+                  <input
+                    className="w-full border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-2 text-sm"
+                    value={editingItem.name_tr}
+                    onChange={(e) => setEditingItem({ ...editingItem, name_tr: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs mb-1 text-[#2C2623]/70">Name (EN)</label>
+                  <input
+                    className="w-full border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-2 text-sm"
+                    value={editingItem.name_en}
+                    onChange={(e) => setEditingItem({ ...editingItem, name_en: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs mb-1 text-[#2C2623]/70">Açıklama (TR)</label>
+                <textarea
+                  rows={2}
+                  className="w-full border border-[#DFD6CC] bg-[#F7F3EE] p-2.5 text-sm"
+                  value={editingItem.description_tr || ''}
+                  onChange={(e) => setEditingItem({ ...editingItem, description_tr: e.target.value })}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs mb-1 text-[#2C2623]/70">Description (EN)</label>
+                <textarea
+                  rows={2}
+                  className="w-full border border-[#DFD6CC] bg-[#F7F3EE] p-2.5 text-sm"
+                  value={editingItem.description_en || ''}
+                  onChange={(e) => setEditingItem({ ...editingItem, description_en: e.target.value })}
+                />
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs mb-1 text-[#2C2623]/70">Tekil Fiyat (TL)</label>
+                  <input
+                    type="number"
+                    className="w-full border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-2 text-sm"
+                    value={editingItem.price_single ?? ''}
+                    onChange={(e) => setEditingItem({ ...editingItem, price_single: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs mb-1 text-[#2C2623]/70">Bütün Fiyat (TL)</label>
+                  <input
+                    type="number"
+                    className="w-full border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-2 text-sm"
+                    value={editingItem.price_whole ?? ''}
+                    onChange={(e) => setEditingItem({ ...editingItem, price_whole: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={!!editingItem.ask_price}
+                  onChange={(e) => setEditingItem({ ...editingItem, ask_price: e.target.checked })}
+                />
+                “Fiyat sorunuz” olarak göster
+              </label>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setEditingItem(null)} className="border border-[#DFD6CC] px-4 py-2 text-xs">
+                  İptal
+                </button>
+                <button type="submit" className="bg-[#5E2C27] text-[#F7F3EE] px-5 py-2 text-xs inline-flex items-center gap-1.5">
+                  <Save className="w-3.5 h-3.5" /> Kaydet
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
       </div>
     );
   }
@@ -320,7 +465,12 @@ export default function App() {
 
             <div className="divide-y divide-[#DFD6CC]/60">
               {rows.map((it) => (
-                <div key={it.id} className="py-3 flex items-center justify-between gap-4">
+                <button
+                  key={it.id}
+                  type="button"
+                  onClick={() => setSelectedItem({ item: it, cat })}
+                  className="w-full text-left py-3 px-2 -mx-2 rounded-sm flex items-center justify-between gap-4 hover:bg-[#FAF7F2] transition-colors cursor-pointer"
+                >
                   <div className="flex items-center gap-3">
                     {it.image_url && (
                       <img src={it.image_url} alt={it.name_tr} className="w-12 h-12 object-cover rounded-sm border border-[#DFD6CC]" />
@@ -331,7 +481,7 @@ export default function App() {
                     <span>{it.ask_price ? (lang === 'tr' ? 'Sorunuz' : 'Ask') : it.price_single ? `${it.price_single} TL` : '—'}</span>
                     {cat.col2_tr && <span>{it.price_whole ? `${it.price_whole} TL` : '—'}</span>}
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           </div>
@@ -360,6 +510,85 @@ export default function App() {
           )}
         </div>
       </footer>
+
+      {/* Müşteri Ürün Detay Popup */}
+      {selectedItem && (() => {
+        const { item, cat } = selectedItem;
+        const itemName = lang === 'tr' ? item.name_tr : item.name_en;
+        const itemDesc = lang === 'tr' ? item.description_tr : item.description_en;
+        const itemWa = `https://wa.me/${settings.phone.replace(/\D/g, '')}?text=${encodeURIComponent(
+          lang === 'tr'
+            ? `Merhaba, ${itemName} hakkında bilgi/sipariş almak istiyorum.`
+            : `Hello, I would like to inquire/order ${itemName}.`
+        )}`;
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-[#2C2623]/40 backdrop-blur-[2px] flex items-center justify-center p-4"
+            onClick={() => setSelectedItem(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-[#FAF7F2] border border-[#DFD6CC] overflow-hidden shadow-xl"
+            >
+              {item.image_url && (
+                <div className="w-full h-64 bg-[#F7F3EE] overflow-hidden border-b border-[#DFD6CC]">
+                  <img src={item.image_url} alt={itemName} className="w-full h-full object-cover" />
+                </div>
+              )}
+              <div className="p-6 space-y-4">
+                <div className="flex justify-between items-start gap-4">
+                  <div>
+                    <div className="text-[11px] font-display-caps tracking-[0.18em] text-[#7A9E7E] mb-1">
+                      {lang === 'tr' ? cat.name_tr : cat.name_en}
+                    </div>
+                    <h3 className="font-editorial text-2xl text-[#5E2C27]">{itemName}</h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedItem(null)}
+                    className="p-1 text-[#2C2623]/60 hover:text-[#5E2C27]"
+                    aria-label="Kapat"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                {itemDesc && (
+                  <p className="font-body-serif text-sm leading-relaxed text-[#2C2623]/85">
+                    {itemDesc}
+                  </p>
+                )}
+
+                <div className="border-t border-b border-[#DFD6CC] py-3 flex justify-between text-sm font-ui tabular-nums">
+                  <div>
+                    <span className="text-[#2C2623]/60 mr-2">{lang === 'tr' ? cat.col1_tr : cat.col1_en}:</span>
+                    <span className="font-medium">
+                      {item.ask_price ? (lang === 'tr' ? 'Fiyat sorunuz' : 'Ask price') : item.price_single ? `${item.price_single} TL` : '—'}
+                    </span>
+                  </div>
+                  {(lang === 'tr' ? cat.col2_tr : cat.col2_en) && (
+                    <div>
+                      <span className="text-[#2C2623]/60 mr-2">{lang === 'tr' ? cat.col2_tr : cat.col2_en}:</span>
+                      <span className="font-medium">{item.price_whole ? `${item.price_whole} TL` : '—'}</span>
+                    </div>
+                  )}
+                </div>
+
+                <a
+                  href={itemWa}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="w-full bg-[#5E2C27] text-[#F7F3EE] py-3 text-xs font-ui uppercase tracking-widest flex items-center justify-center gap-2 hover:opacity-95"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  {lang === 'tr' ? 'WhatsApp ile Sipariş Ver' : 'Order via WhatsApp'}
+                </a>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
