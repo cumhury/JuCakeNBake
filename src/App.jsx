@@ -429,15 +429,25 @@ export default function App() {
 
   const removeItemPhoto = async (item) => {
     if (!supabase || !item?.id) return;
-    const { error } = await supabase
+
+    let { error } = await supabase
       .from('menu_items')
       .update({ image_url: null, apply_ju_filter: false })
       .eq('id', item.id);
+
+    if (error?.code === '23502') {
+      ({ error } = await supabase
+        .from('menu_items')
+        .update({ image_url: '', apply_ju_filter: false })
+        .eq('id', item.id));
+    }
+
     if (error) {
       setStatusMsg(error.message);
       return;
     }
-    setEditingItem((prev) => (prev ? { ...prev, image_url: null, apply_ju_filter: false } : null));
+
+    setEditingItem((prev) => (prev ? { ...prev, image_url: '', apply_ju_filter: false } : null));
     await loadData();
     setStatusMsg(`${item.name_tr} fotoğrafı kaldırıldı.`);
   };
@@ -1241,65 +1251,4 @@ export default function App() {
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md bg-[#FAF7F2] border border-[#DFD6CC] p-6 space-y-5 shadow-xl">
             <div className="flex justify-between items-start border-b border-[#DFD6CC] pb-3">
               <div>
-                <div className="text-[11px] font-display-caps tracking-[0.18em] text-[#7A9E7E]">
-                  {lang === 'tr' ? 'Sipariş Seçenekleri' : 'Order Options'}
-                </div>
-                <h3 className="font-editorial text-2xl text-[#5E2C27]">
-                  {orderModalItem
-                    ? lang === 'tr'
-                      ? orderModalItem.name_tr
-                      : orderModalItem.name_en
-                    : lang === 'tr'
-                    ? 'Nereden Sipariş Vermek İstersiniz?'
-                    : 'Where Would You Like to Order?'}
-                </h3>
-              </div>
-              <button type="button" onClick={() => setOrderModalItem(null)} className="p-1 text-[#2C2623]/60 hover:text-[#5E2C27]">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="space-y-2.5">
-              {platforms.map((p) => (
-                <a
-                  key={p.key}
-                  href={safeExternalUrl(p.url)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={`w-full border px-4 py-3 flex items-center justify-between transition-colors ${
-                    p.accent
-                      ? 'border-[#5E2C27] bg-[#5E2C27] text-[#F7F3EE]'
-                      : 'border-[#DFD6CC] bg-[#F7F3EE] text-[#2C2623] hover:border-[#7A9E7E]'
-                  }`}
-                >
-                  <div>
-                    <div className="text-sm font-ui font-medium">{p.label}</div>
-                    <div className={`text-xs ${p.accent ? 'text-[#F7F3EE]/80' : 'text-[#2C2623]/60'}`}>{p.sub}</div>
-                  </div>
-                  {p.key === 'whatsapp' ? <MessageCircle className="w-4 h-4" /> : <ExternalLink className="w-4 h-4" />}
-                </a>
-              ))}
-            </div>
-
-            <div className="pt-2 border-t border-[#DFD6CC] flex justify-between items-center text-xs font-ui">
-              <button
-                type="button"
-                onClick={() => {
-                  setOrderModalItem(null);
-                  setBagOpen(true);
-                }}
-                className="text-[#5E2C27] underline"
-              >
-                {lang === 'tr' ? `Taslağı Düzenle (${bagCount})` : `Edit Draft (${bagCount})`}
-              </button>
-              <a href="#order" onClick={() => setOrderModalItem(null)} className="inline-flex items-center gap-1 text-[#5E2C27] underline">
-                {lang === 'tr' ? 'Sipariş Bölümüne Git' : 'Go to Order Section'}
-                <ArrowDown className="w-3.5 h-3.5" />
-              </a>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
+                <div className="
