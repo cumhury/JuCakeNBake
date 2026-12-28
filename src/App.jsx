@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from './lib/supabase';
 import { applyJuFilterAndCompress } from './lib/juFilter';
+import { safeExternalUrl, safeImageSrc, validateUploadFile } from './lib/security';
 import {
   ArrowDown,
   Check,
@@ -109,7 +110,6 @@ export default function App() {
   const [selectedItem, setSelectedItem] = useState(null);
   const [orderModalItem, setOrderModalItem] = useState(null);
 
-  // Müşteri sipariş taslağı (ödeme yok, WhatsApp şablonu)
   const [bag, setBag] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('ju_bag') || '[]');
@@ -120,11 +120,10 @@ export default function App() {
   const [bagOpen, setBagOpen] = useState(false);
   const [customDate, setCustomDate] = useState('');
   const [guestCount, setGuestCount] = useState('');
-  const [fulfillment, setFulfillment] = useState('pickup'); // pickup | courier
+  const [fulfillment, setFulfillment] = useState('pickup');
   const [customerNote, setCustomerNote] = useState('');
   const [copied, setCopied] = useState(false);
 
-  // Admin state
   const [isAdminRoute, setIsAdminRoute] = useState(() => window.location.pathname.startsWith('/admin'));
   const [adminTab, setAdminTab] = useState('general');
   const [session, setSession] = useState(null);
@@ -280,13 +279,14 @@ export default function App() {
 
   const buildWhatsAppUrl = (item = null) => {
     const cleanPhone = (settings.phone || '').replace(/\D/g, '');
+    if (!cleanPhone) return '';
     const hasDraft = item || bag.length > 0 || customDate || guestCount || customerNote.trim();
     const text = hasDraft
       ? composeDraftText(item)
       : lang === 'tr'
       ? settings.whatsapp_message_tr
       : settings.whatsapp_message_en;
-    return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`;
+    return safeExternalUrl(`https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`);
   };
 
   const copyDraft = async () => {
@@ -299,54 +299,60 @@ export default function App() {
     }
   };
 
+  const instagramHref = safeExternalUrl(
+    settings.instagram_url,
+    'https://www.instagram.com/jucakenbake'
+  );
+
   const platforms = useMemo(() => {
+    const waUrl = buildWhatsAppUrl(orderModalItem || null);
     const list = [
       {
         key: 'whatsapp',
         label: 'WhatsApp',
         sub: lang === 'tr' ? 'Hazır taslakla gönder' : 'Send with draft note',
-        url: buildWhatsAppUrl(orderModalItem || null),
-        enabled: true,
+        url: waUrl,
+        enabled: !!waUrl,
         accent: true,
       },
       {
         key: 'yemeksepeti',
         label: 'Yemeksepeti',
         sub: lang === 'tr' ? 'Kurye ile teslimat' : 'Courier delivery',
-        url: settings.yemeksepeti_url,
-        enabled: !!settings.show_yemeksepeti && !!settings.yemeksepeti_url,
+        url: safeExternalUrl(settings.yemeksepeti_url),
+        enabled: !!settings.show_yemeksepeti && !!safeExternalUrl(settings.yemeksepeti_url),
       },
       {
         key: 'trendyol',
         label: 'Trendyol Yemek',
         sub: lang === 'tr' ? 'Kurye ile teslimat' : 'Courier delivery',
-        url: settings.trendyol_url,
-        enabled: !!settings.show_trendyol && !!settings.trendyol_url,
+        url: safeExternalUrl(settings.trendyol_url),
+        enabled: !!settings.show_trendyol && !!safeExternalUrl(settings.trendyol_url),
       },
       {
         key: 'getir',
         label: 'Getir Yemek',
         sub: lang === 'tr' ? 'Kurye ile teslimat' : 'Courier delivery',
-        url: settings.getir_url,
-        enabled: !!settings.show_getir && !!settings.getir_url,
+        url: safeExternalUrl(settings.getir_url),
+        enabled: !!settings.show_getir && !!safeExternalUrl(settings.getir_url),
       },
       {
         key: 'migros',
         label: 'Migros Yemek',
         sub: lang === 'tr' ? 'Kurye ile teslimat' : 'Courier delivery',
-        url: settings.migros_url,
-        enabled: !!settings.show_migros && !!settings.migros_url,
+        url: safeExternalUrl(settings.migros_url),
+        enabled: !!settings.show_migros && !!safeExternalUrl(settings.migros_url),
       },
       {
         key: 'instagram',
         label: 'Instagram',
         sub: settings.footer_instagram_label || '@jucakenbake',
-        url: settings.instagram_url || 'https://www.instagram.com/jucakenbake',
-        enabled: true,
+        url: instagramHref,
+        enabled: !!instagramHref,
       },
     ];
     return list.filter((p) => p.enabled);
-  }, [settings, lang, orderModalItem, bag, customDate, guestCount, fulfillment, customerNote, bagTotal]);
+  }, [settings, lang, orderModalItem, bag, customDate, guestCount, fulfillment, customerNote, bagTotal, instagramHref]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -365,7 +371,8 @@ export default function App() {
     if (!file || !supabase) return;
     setUploadingLogo(true);
     try {
-      const ext = file.name.split('.').pop() || 'png';
+      validateUploadFile(file);
+      const ext = file.name.split('.').pop()?.toLowerCase() || 'png';
       const path = `brand/logo-${Date.now()}.${ext}`;
       const { error: upErr } = await supabase.storage
         .from('menu_photos')
@@ -373,7 +380,7 @@ export default function App() {
       if (upErr) throw upErr;
 
       const { data } = supabase.storage.from('menu_photos').getPublicUrl(path);
-      const newLogoUrl = data.publicUrl;
+      const newLogoUrl = safeImageSrc(data.publicUrl, '/logo.jpeg');
       const { error: dbErr } = await supabase
         .from('site_settings')
         .update({ logo_url: newLogoUrl })
@@ -424,6 +431,7 @@ export default function App() {
     if (!file || !supabase) return;
     setUploadingId(item.id);
     try {
+      validateUploadFile(file);
       const blob = useFilter ? await applyJuFilterAndCompress(file) : file;
       const path = `items/${item.id}-${Date.now()}.jpg`;
       const { error: upErr } = await supabase.storage
@@ -432,9 +440,10 @@ export default function App() {
       if (upErr) throw upErr;
 
       const { data } = supabase.storage.from('menu_photos').getPublicUrl(path);
+      const safeUrl = safeImageSrc(data.publicUrl, '');
       await supabase
         .from('menu_items')
-        .update({ image_url: data.publicUrl, apply_ju_filter: useFilter })
+        .update({ image_url: safeUrl, apply_ju_filter: useFilter })
         .eq('id', item.id);
       await loadData();
       setStatusMsg(`${item.name_tr} fotoğrafı güncellendi.`);
@@ -534,7 +543,7 @@ export default function App() {
                 <div className="flex flex-wrap items-center gap-6">
                   <div className="w-32 h-36 border border-[#DFD6CC] bg-[#F7F3EE] flex items-center justify-center p-2">
                     <img
-                      src={settings.logo_url || '/logo.jpeg'}
+                      src={safeImageSrc(settings.logo_url, '/logo.jpeg')}
                       alt="Logo Önizleme"
                       className={`max-w-full max-h-full object-contain ${settings.logo_filter_enabled ? 'ju-logo-clean' : ''}`}
                     />
@@ -542,10 +551,10 @@ export default function App() {
                   <div className="space-y-3 flex-1 min-w-[220px]">
                     <label className="cursor-pointer inline-flex items-center gap-2 bg-[#5E2C27] text-[#F7F3EE] px-4 py-2 text-xs">
                       <Upload className="w-3.5 h-3.5" />
-                      {uploadingLogo ? 'Yükleniyor...' : 'Yeni Logo Yükle (PNG / SVG / JPG)'}
+                      {uploadingLogo ? 'Yükleniyor...' : 'Yeni Logo Yükle (PNG / WEBP / JPG)'}
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/jpeg,image/png,image/webp"
                         className="hidden"
                         onChange={(e) => e.target.files?.[0] && uploadLogo(e.target.files[0])}
                       />
@@ -696,7 +705,11 @@ export default function App() {
                   <div key={item.id} className="py-3 flex flex-wrap items-center justify-between gap-4">
                     <div className="flex items-center gap-3 min-w-[200px]">
                       {item.image_url ? (
-                        <img src={item.image_url} alt={item.name_tr} className="w-12 h-12 object-cover border border-[#DFD6CC]" />
+                        <img
+                          src={safeImageSrc(item.image_url, '/logo.jpeg')}
+                          alt={item.name_tr}
+                          className="w-12 h-12 object-cover border border-[#DFD6CC]"
+                        />
                       ) : (
                         <div className="w-12 h-12 border border-dashed border-[#DFD6CC]" />
                       )}
@@ -721,7 +734,7 @@ export default function App() {
                         {uploadingId === item.id ? 'İşleniyor...' : 'Foto Yükle'}
                         <input
                           type="file"
-                          accept="image/*"
+                          accept="image/jpeg,image/png,image/webp"
                           className="hidden"
                           onChange={(e) => e.target.files?.[0] && uploadItemPhoto(item, e.target.files[0], true)}
                         />
@@ -835,7 +848,7 @@ export default function App() {
       <section id="top" className="max-w-3xl mx-auto px-6 py-20 text-center space-y-6">
         <div className="mx-auto w-56 h-64 flex items-center justify-center">
           <img
-            src={settings.logo_url || '/logo.jpeg'}
+            src={safeImageSrc(settings.logo_url, '/logo.jpeg')}
             alt={settings.brand_name}
             onError={(e) => { e.currentTarget.src = '/logo.jpeg'; }}
             className={`w-full h-full object-contain ${settings.logo_filter_enabled ? 'ju-logo-clean' : ''}`}
@@ -902,7 +915,11 @@ export default function App() {
                 >
                   <div className="flex items-center gap-3">
                     {it.image_url && (
-                      <img src={it.image_url} alt={it.name_tr} className="w-12 h-12 object-cover rounded-sm border border-[#DFD6CC]" />
+                      <img
+                        src={safeImageSrc(it.image_url, '/logo.jpeg')}
+                        alt={it.name_tr}
+                        className="w-12 h-12 object-cover rounded-sm border border-[#DFD6CC]"
+                      />
                     )}
                     <span className="font-body-serif text-base">{lang === 'tr' ? it.name_tr : it.name_en}</span>
                   </div>
@@ -947,9 +964,9 @@ export default function App() {
           {platforms.map((p) => (
             <a
               key={p.key}
-              href={p.url}
+              href={safeExternalUrl(p.url)}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className={`border p-5 flex items-center justify-between transition-colors ${
                 p.accent
                   ? 'border-[#5E2C27] bg-[#FAF7F2] text-[#5E2C27]'
@@ -971,9 +988,11 @@ export default function App() {
           {lang === 'tr' ? settings.address_tr : settings.address_en} · {lang === 'tr' ? settings.hours_tr : settings.hours_en}
         </div>
         <div className="flex justify-center items-center gap-4">
-          <a href={settings.instagram_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[#5E2C27]">
-            <Instagram className="w-4 h-4" /> {settings.footer_instagram_label || '@jucakenbake'}
-          </a>
+          {instagramHref && (
+            <a href={instagramHref} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#5E2C27]">
+              <Instagram className="w-4 h-4" /> {settings.footer_instagram_label || '@jucakenbake'}
+            </a>
+          )}
           <span className="text-[#2C2623]/50">
             {lang === 'tr' ? settings.footer_copyright_tr : settings.footer_copyright_en}
           </span>
@@ -985,7 +1004,6 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Ürün Detay Popup */}
       {selectedItem && (() => {
         const { item, cat } = selectedItem;
         const itemName = lang === 'tr' ? item.name_tr : item.name_en;
@@ -1005,7 +1023,7 @@ export default function App() {
             >
               {item.image_url && (
                 <div className="w-full h-60 bg-[#F7F3EE] overflow-hidden border-b border-[#DFD6CC]">
-                  <img src={item.image_url} alt={itemName} className="w-full h-full object-cover" />
+                  <img src={safeImageSrc(item.image_url, '/logo.jpeg')} alt={itemName} className="w-full h-full object-cover" />
                 </div>
               )}
               <div className="p-6 space-y-4">
@@ -1087,7 +1105,6 @@ export default function App() {
         );
       })()}
 
-      {/* Sipariş Taslağı Çekmecesi */}
       {bagOpen && (
         <div className="fixed inset-0 z-50 bg-[#2C2623]/40 flex justify-end" onClick={() => setBagOpen(false)}>
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md bg-[#FAF7F2] h-full p-6 flex flex-col justify-between overflow-y-auto border-l border-[#DFD6CC]">
@@ -1165,22 +1182,23 @@ export default function App() {
                   {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                   {copied ? (lang === 'tr' ? 'Kopyalandı' : 'Copied') : (lang === 'tr' ? 'Kopyala' : 'Copy')}
                 </button>
-                <a
-                  href={buildWhatsAppUrl(null)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex-1 bg-[#5E2C27] text-[#F7F3EE] py-3 text-xs font-ui uppercase tracking-widest flex items-center justify-center gap-2"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  {lang === 'tr' ? 'WhatsApp’a Gönder' : 'Send on WhatsApp'}
-                </a>
+                {buildWhatsAppUrl(null) && (
+                  <a
+                    href={buildWhatsAppUrl(null)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 bg-[#5E2C27] text-[#F7F3EE] py-3 text-xs font-ui uppercase tracking-widest flex items-center justify-center gap-2"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    {lang === 'tr' ? 'WhatsApp’a Gönder' : 'Send on WhatsApp'}
+                  </a>
+                )}
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Sipariş Seçenekleri Popup */}
       {orderModalItem !== null && (
         <div
           className="fixed inset-0 z-50 bg-[#2C2623]/45 backdrop-blur-[2px] flex items-center justify-center p-4"
@@ -1211,9 +1229,9 @@ export default function App() {
               {platforms.map((p) => (
                 <a
                   key={p.key}
-                  href={p.url}
+                  href={safeExternalUrl(p.url)}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className={`w-full border px-4 py-3 flex items-center justify-between transition-colors ${
                     p.accent
                       ? 'border-[#5E2C27] bg-[#5E2C27] text-[#F7F3EE]'
