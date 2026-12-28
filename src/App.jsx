@@ -427,6 +427,21 @@ export default function App() {
     }
   };
 
+  const removeItemPhoto = async (item) => {
+    if (!supabase || !item?.id) return;
+    const { error } = await supabase
+      .from('menu_items')
+      .update({ image_url: null, apply_ju_filter: false })
+      .eq('id', item.id);
+    if (error) {
+      setStatusMsg(error.message);
+      return;
+    }
+    setEditingItem((prev) => (prev ? { ...prev, image_url: null, apply_ju_filter: false } : null));
+    await loadData();
+    setStatusMsg(`${item.name_tr} fotoğrafı kaldırıldı.`);
+  };
+
   const uploadItemPhoto = async (item, file, useFilter = true) => {
     if (!file || !supabase) return;
     setUploadingId(item.id);
@@ -761,6 +776,25 @@ export default function App() {
                 <h3 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">Ürün Düzenle</h3>
                 <button type="button" onClick={() => setEditingItem(null)}><X className="w-4 h-4" /></button>
               </div>
+              {editingItem.image_url && (
+                <div className="flex items-center justify-between border border-[#DFD6CC] bg-[#F7F3EE] p-3">
+                  <div className="flex items-center gap-3">
+                    <img
+                      src={safeImageSrc(editingItem.image_url, '/logo.jpeg')}
+                      alt={editingItem.name_tr}
+                      className="w-12 h-12 object-cover border border-[#DFD6CC]"
+                    />
+                    <span className="text-xs text-[#2C2623]/75">Mevcut fotoğraf aktif</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeItemPhoto(editingItem)}
+                    className="border border-[#5E2C27] text-[#5E2C27] px-3 py-1.5 text-xs hover:bg-[#5E2C27] hover:text-[#F7F3EE]"
+                  >
+                    Fotoğrafı Kaldır
+                  </button>
+                </div>
+              )}
               <div className="grid sm:grid-cols-2 gap-3">
                 <Field label="Ad (TR)" value={editingItem.name_tr} onChange={(v) => setEditingItem({ ...editingItem, name_tr: v })} />
                 <Field label="Name (EN)" value={editingItem.name_en} onChange={(v) => setEditingItem({ ...editingItem, name_en: v })} />
