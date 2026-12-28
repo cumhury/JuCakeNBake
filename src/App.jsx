@@ -18,10 +18,28 @@ const DEFAULT_SETTINGS = {
   brand_name: 'Ju Cake & Bake',
   tagline_tr: 'Ankara’da sade, sıcak ve mimari dokunuşlu butik pastane.',
   tagline_en: 'Minimal, architectural boutique patisserie in Ankara.',
+  nav_menu_tr: 'Menü',
+  nav_menu_en: 'Menu',
+  nav_story_tr: 'Hikayemiz',
+  nav_story_en: 'Story',
+  nav_order_tr: 'Sipariş',
+  nav_order_en: 'Order',
+  nav_contact_tr: 'İletişim',
+  nav_contact_en: 'Contact',
+  hero_cta_menu_tr: 'Menüyü İncele',
+  hero_cta_menu_en: 'View Menu',
+  hero_cta_order_tr: 'Sipariş Ver',
+  hero_cta_order_en: 'Order Now',
+  story_title_tr: 'Hikayemiz',
+  story_title_en: 'Our Story',
   story_tr:
     'İç mimarlık geçmişinden pasta şefliği eğitimine uzanan yolculuğumuzda, yaklaşık 5 yıl evden özel siparişler hazırladıktan sonra Ankara’daki dükkanımızı açtık.',
   story_en:
     'Transitioning from interior architecture to pastry training, we spent roughly 5 years crafting custom bakes from home before opening our Ankara shop.',
+  order_title_tr: 'Sipariş Kanalları',
+  order_title_en: 'Order Channels',
+  order_sub_tr: 'Özel gün pastaları ve günlük hazırlıklar için size en uygun kanalı seçin.',
+  order_sub_en: 'Choose your preferred channel for custom cakes and daily bakes.',
   address_tr: 'Ankara, Türkiye',
   address_en: 'Ankara, Türkiye',
   hours_tr: 'Salı – Pazar: 10:00 – 20:00',
@@ -30,6 +48,11 @@ const DEFAULT_SETTINGS = {
   whatsapp_message_tr: 'Merhaba, Ju Cake & Bake’ten sipariş vermek istiyorum.',
   whatsapp_message_en: 'Hello, I would like to place an order from Ju Cake & Bake.',
   instagram_url: 'https://www.instagram.com/jucakenbake',
+  footer_instagram_label: '@jucakenbake',
+  footer_copyright_tr: '© 2026 Ju Cake & Bake',
+  footer_copyright_en: '© 2026 Ju Cake & Bake',
+  footer_note_tr: '',
+  footer_note_en: '',
   yemeksepeti_url: '',
   trendyol_url: '',
   getir_url: '',
@@ -43,6 +66,31 @@ const DEFAULT_SETTINGS = {
   logo_filter_enabled: true,
 };
 
+function Field({ label, value, onChange, placeholder = '', textarea = false, rows = 2 }) {
+  return (
+    <div>
+      <label className="block text-[11px] uppercase tracking-wider text-[#2C2623]/65 mb-1">{label}</label>
+      {textarea ? (
+        <textarea
+          rows={rows}
+          value={value ?? ''}
+          placeholder={placeholder}
+          onChange={(e) => onChange(e.target.value)}
+          className="w-full border border-[#DFD6CC] bg-[#F7F3EE] p-2.5 text-sm"
+        />
+      ) : (
+        <input
+          type="text"
+          value={value ?? ''}
+          placeholder={placeholder}
+          onChange={(e) => onChange(e.target.value)}
+          className="w-full border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-2 text-sm"
+        />
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const [lang, setLang] = useState(() => localStorage.getItem('ju_lang') || 'tr');
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
@@ -50,15 +98,17 @@ export default function App() {
   const [items, setItems] = useState([]);
   const [activeCat, setActiveCat] = useState('all');
   const [selectedItem, setSelectedItem] = useState(null);
-  const [orderModalItem, setOrderModalItem] = useState(null); // null = kapalı, false = genel sipariş, item = ürünlü sipariş
+  const [orderModalItem, setOrderModalItem] = useState(null);
 
   // Admin state
   const [isAdminRoute, setIsAdminRoute] = useState(() => window.location.pathname.startsWith('/admin'));
+  const [adminTab, setAdminTab] = useState('general');
   const [session, setSession] = useState(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [uploadingId, setUploadingId] = useState(null);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
 
   useEffect(() => {
@@ -107,6 +157,8 @@ export default function App() {
     window.history.pushState({}, '', path);
     setIsAdminRoute(path.startsWith('/admin'));
   };
+
+  const setField = (key, val) => setSettings((prev) => ({ ...prev, [key]: val }));
 
   const grouped = useMemo(() => {
     return categories
@@ -171,7 +223,7 @@ export default function App() {
       {
         key: 'instagram',
         label: 'Instagram',
-        sub: '@jucakenbake',
+        sub: settings.footer_instagram_label || '@jucakenbake',
         url: settings.instagram_url || 'https://www.instagram.com/jucakenbake',
         enabled: true,
       },
@@ -187,9 +239,37 @@ export default function App() {
   };
 
   const saveSettings = async (e) => {
-    e.preventDefault();
+    if (e) e.preventDefault();
     const { error } = await supabase.from('site_settings').upsert({ ...settings, id: 1 });
-    setStatusMsg(error ? error.message : 'Kaydedildi.');
+    setStatusMsg(error ? error.message : 'Tüm ayarlar kaydedildi.');
+  };
+
+  const uploadLogo = async (file) => {
+    if (!file || !supabase) return;
+    setUploadingLogo(true);
+    try {
+      const ext = file.name.split('.').pop() || 'png';
+      const path = `brand/logo-${Date.now()}.${ext}`;
+      const { error: upErr } = await supabase.storage
+        .from('menu_photos')
+        .upload(path, file, { contentType: file.type || 'image/png', upsert: true });
+      if (upErr) throw upErr;
+
+      const { data } = supabase.storage.from('menu_photos').getPublicUrl(path);
+      const newLogoUrl = data.publicUrl;
+      const { error: dbErr } = await supabase
+        .from('site_settings')
+        .update({ logo_url: newLogoUrl })
+        .eq('id', 1);
+      if (dbErr) throw dbErr;
+
+      setField('logo_url', newLogoUrl);
+      setStatusMsg('Logo başarıyla güncellendi.');
+    } catch (err) {
+      setStatusMsg(err.message);
+    } finally {
+      setUploadingLogo(false);
+    }
   };
 
   const saveItemDetails = async (e) => {
@@ -276,9 +356,17 @@ export default function App() {
   }
 
   if (isAdminRoute && session) {
+    const tabs = [
+      ['general', 'Logo & Header'],
+      ['content', 'Hero & Hikaye'],
+      ['order', 'Sipariş Kanalları'],
+      ['footer', 'Footer & İletişim'],
+      ['menu', 'Menü Ürünleri'],
+    ];
+
     return (
       <div className="min-h-screen bg-[#F7F3EE] text-[#2C2623] font-ui">
-        <header className="sticky top-0 bg-[#F7F3EE]/95 border-b border-[#DFD6CC] px-6 py-4 flex justify-between items-center">
+        <header className="sticky top-0 z-30 bg-[#F7F3EE]/95 border-b border-[#DFD6CC] px-6 py-4 flex justify-between items-center">
           <div className="flex items-center gap-4">
             <span className="font-editorial text-xl text-[#5E2C27]">Ju CMS</span>
             <button onClick={() => navigate('/')} className="text-xs underline">Canlı Siteyi Gör</button>
@@ -291,7 +379,7 @@ export default function App() {
           </button>
         </header>
 
-        <main className="max-w-4xl mx-auto p-6 space-y-10">
+        <main className="max-w-4xl mx-auto p-6 space-y-6">
           {statusMsg && (
             <div className="border border-[#7A9E7E] bg-[#FAF7F2] px-4 py-2 text-sm flex justify-between">
               <span>{statusMsg}</span>
@@ -299,123 +387,238 @@ export default function App() {
             </div>
           )}
 
-          {/* Ayarlar & Sipariş Kanalları & Logo */}
-          <form onSubmit={saveSettings} className="border border-[#DFD6CC] bg-[#FAF7F2] p-6 space-y-5">
-            <h2 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">Genel Ayarlar, Logo &amp; Sipariş Kanalları</h2>
-            <div className="flex flex-wrap gap-6">
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={!!settings.show_admin_link_in_footer}
-                  onChange={(e) => setSettings({ ...settings, show_admin_link_in_footer: e.target.checked })}
-                />
-                Footer’da CMS bağlantısını göster
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={!!settings.logo_filter_enabled}
-                  onChange={(e) => setSettings({ ...settings, logo_filter_enabled: e.target.checked })}
-                />
-                Logoya uyum filtresi uygula
-              </label>
-            </div>
+          {/* Sekmeler */}
+          <div className="flex flex-wrap gap-2 border-b border-[#DFD6CC] pb-3">
+            {tabs.map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setAdminTab(id)}
+                className={`px-3.5 py-1.5 text-xs border transition-colors ${
+                  adminTab === id
+                    ? 'bg-[#5E2C27] border-[#5E2C27] text-[#F7F3EE]'
+                    : 'border-[#DFD6CC] bg-[#FAF7F2] text-[#2C2623] hover:border-[#7A9E7E]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
 
-            <div className="grid sm:grid-cols-2 gap-3">
-              <input
-                placeholder="WhatsApp Numarası (905...)"
-                value={settings.phone || ''}
-                onChange={(e) => setSettings({ ...settings, phone: e.target.value })}
-                className="border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-2 text-sm"
-              />
-              <input
-                placeholder="Instagram URL"
-                value={settings.instagram_url || ''}
-                onChange={(e) => setSettings({ ...settings, instagram_url: e.target.value })}
-                className="border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div className="grid sm:grid-cols-2 gap-3 pt-2 border-t border-[#DFD6CC]">
-              {[
-                ['yemeksepeti', 'Yemeksepeti'],
-                ['trendyol', 'Trendyol Yemek'],
-                ['getir', 'Getir Yemek'],
-                ['migros', 'Migros Yemek'],
-              ].map(([key, label]) => (
-                <div key={key} className="space-y-1">
-                  <label className="flex items-center gap-2 text-xs">
-                    <input
-                      type="checkbox"
-                      checked={!!settings[`show_${key}`]}
-                      onChange={(e) => setSettings({ ...settings, [`show_${key}`]: e.target.checked })}
+          {adminTab === 'general' && (
+            <form onSubmit={saveSettings} className="border border-[#DFD6CC] bg-[#FAF7F2] p-6 space-y-6">
+              <div className="space-y-4">
+                <h2 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">Logo Yönetimi</h2>
+                <div className="flex flex-wrap items-center gap-6">
+                  <div className="w-32 h-36 border border-[#DFD6CC] bg-[#F7F3EE] flex items-center justify-center p-2">
+                    <img
+                      src={settings.logo_url || '/logo.jpeg'}
+                      alt="Logo Önizleme"
+                      className={`max-w-full max-h-full object-contain ${settings.logo_filter_enabled ? 'ju-logo-clean' : ''}`}
                     />
-                    {label} aktif
-                  </label>
-                  <input
-                    placeholder={`${label} URL`}
-                    value={settings[`${key}_url`] || ''}
-                    onChange={(e) => setSettings({ ...settings, [`${key}_url`]: e.target.value })}
-                    className="w-full border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-1.5 text-sm"
-                  />
-                </div>
-              ))}
-            </div>
-
-            <textarea
-              rows={2}
-              value={settings.story_tr}
-              onChange={(e) => setSettings({ ...settings, story_tr: e.target.value })}
-              className="w-full border border-[#DFD6CC] bg-[#F7F3EE] p-3 text-sm"
-            />
-            <button className="bg-[#5E2C27] text-[#F7F3EE] px-5 py-2 text-sm">Kaydet</button>
-          </form>
-
-          {/* Menü Ürünleri, Detay & Fotoğraf Yükleme */}
-          <section className="border border-[#DFD6CC] bg-[#FAF7F2] p-6 space-y-4">
-            <h2 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">
-              Menü Ürünleri, Açıklamalar &amp; Fotoğraflar
-            </h2>
-            <div className="divide-y divide-[#DFD6CC]">
-              {items.map((item) => (
-                <div key={item.id} className="py-3 flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex items-center gap-3 min-w-[200px]">
-                    {item.image_url ? (
-                      <img src={item.image_url} alt={item.name_tr} className="w-12 h-12 object-cover border border-[#DFD6CC]" />
-                    ) : (
-                      <div className="w-12 h-12 border border-dashed border-[#DFD6CC]" />
-                    )}
-                    <div>
-                      <div className="font-body-serif text-sm">{item.name_tr}</div>
-                      <div className="text-xs text-[#2C2623]/60">
-                        {item.ask_price ? 'Fiyat sorunuz' : `${item.price_single ?? '-'} TL`}
-                        {item.description_tr ? ' · Açıklama var' : ''}
-                      </div>
-                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setEditingItem({ ...item })}
-                      className="border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-1.5 text-xs hover:border-[#5E2C27]"
-                    >
-                      Düzenle
-                    </button>
-                    <label className="cursor-pointer inline-flex items-center gap-1.5 border border-[#7A9E7E] text-[#5E2C27] px-3 py-1.5 text-xs">
+                  <div className="space-y-3 flex-1 min-w-[220px]">
+                    <label className="cursor-pointer inline-flex items-center gap-2 bg-[#5E2C27] text-[#F7F3EE] px-4 py-2 text-xs">
                       <Upload className="w-3.5 h-3.5" />
-                      {uploadingId === item.id ? 'İşleniyor...' : 'Foto Yükle'}
+                      {uploadingLogo ? 'Yükleniyor...' : 'Yeni Logo Yükle (PNG / SVG / JPG)'}
                       <input
                         type="file"
                         accept="image/*"
                         className="hidden"
-                        onChange={(e) => e.target.files?.[0] && uploadItemPhoto(item, e.target.files[0], true)}
+                        onChange={(e) => e.target.files?.[0] && uploadLogo(e.target.files[0])}
                       />
+                    </label>
+                    <Field
+                      label="Logo URL (İsterseniz direkt link de girebilirsiniz)"
+                      value={settings.logo_url}
+                      onChange={(v) => setField('logo_url', v)}
+                    />
+                    <label className="flex items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={!!settings.logo_filter_enabled}
+                        onChange={(e) => setField('logo_filter_enabled', e.target.checked)}
+                      />
+                      Logoya krem zemin uyum filtresi (multiply) uygula
                     </label>
                   </div>
                 </div>
-              ))}
-            </div>
-          </section>
+              </div>
+
+              <div className="space-y-4 pt-4 border-t border-[#DFD6CC]">
+                <h2 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">Header Alanları</h2>
+                <Field label="Marka Başlığı (Sol Üst)" value={settings.brand_name} onChange={(v) => setField('brand_name', v)} />
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <Field label="Menü Linki (TR)" value={settings.nav_menu_tr} onChange={(v) => setField('nav_menu_tr', v)} />
+                  <Field label="Menu Link (EN)" value={settings.nav_menu_en} onChange={(v) => setField('nav_menu_en', v)} />
+                  <Field label="Hikayemiz Linki (TR)" value={settings.nav_story_tr} onChange={(v) => setField('nav_story_tr', v)} />
+                  <Field label="Story Link (EN)" value={settings.nav_story_en} onChange={(v) => setField('nav_story_en', v)} />
+                  <Field label="Sipariş Linki (TR)" value={settings.nav_order_tr} onChange={(v) => setField('nav_order_tr', v)} />
+                  <Field label="Order Link (EN)" value={settings.nav_order_en} onChange={(v) => setField('nav_order_en', v)} />
+                  <Field label="İletişim Linki (TR)" value={settings.nav_contact_tr} onChange={(v) => setField('nav_contact_tr', v)} />
+                  <Field label="Contact Link (EN)" value={settings.nav_contact_en} onChange={(v) => setField('nav_contact_en', v)} />
+                </div>
+              </div>
+
+              <button className="bg-[#5E2C27] text-[#F7F3EE] px-5 py-2 text-sm inline-flex items-center gap-1.5">
+                <Save className="w-4 h-4" /> Kaydet
+              </button>
+            </form>
+          )}
+
+          {adminTab === 'content' && (
+            <form onSubmit={saveSettings} className="border border-[#DFD6CC] bg-[#FAF7F2] p-6 space-y-6">
+              <div className="space-y-4">
+                <h2 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">Hero Bölümü</h2>
+                <Field label="Slogan (TR)" value={settings.tagline_tr} onChange={(v) => setField('tagline_tr', v)} />
+                <Field label="Tagline (EN)" value={settings.tagline_en} onChange={(v) => setField('tagline_en', v)} />
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <Field label="1. Buton (TR)" value={settings.hero_cta_menu_tr} onChange={(v) => setField('hero_cta_menu_tr', v)} />
+                  <Field label="1st Button (EN)" value={settings.hero_cta_menu_en} onChange={(v) => setField('hero_cta_menu_en', v)} />
+                  <Field label="2. Buton (TR)" value={settings.hero_cta_order_tr} onChange={(v) => setField('hero_cta_order_tr', v)} />
+                  <Field label="2nd Button (EN)" value={settings.hero_cta_order_en} onChange={(v) => setField('hero_cta_order_en', v)} />
+                </div>
+              </div>
+
+              <div className="space-y-4 pt-4 border-t border-[#DFD6CC]">
+                <h2 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">Hikayemiz Bölümü</h2>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <Field label="Başlık (TR)" value={settings.story_title_tr} onChange={(v) => setField('story_title_tr', v)} />
+                  <Field label="Title (EN)" value={settings.story_title_en} onChange={(v) => setField('story_title_en', v)} />
+                </div>
+                <Field label="Hikaye Metni (TR)" value={settings.story_tr} onChange={(v) => setField('story_tr', v)} textarea rows={3} />
+                <Field label="Story Text (EN)" value={settings.story_en} onChange={(v) => setField('story_en', v)} textarea rows={3} />
+              </div>
+
+              <button className="bg-[#5E2C27] text-[#F7F3EE] px-5 py-2 text-sm inline-flex items-center gap-1.5">
+                <Save className="w-4 h-4" /> Kaydet
+              </button>
+            </form>
+          )}
+
+          {adminTab === 'order' && (
+            <form onSubmit={saveSettings} className="border border-[#DFD6CC] bg-[#FAF7F2] p-6 space-y-5">
+              <h2 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">Sipariş Bölümü &amp; Kanallar</h2>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <Field label="Bölüm Başlığı (TR)" value={settings.order_title_tr} onChange={(v) => setField('order_title_tr', v)} />
+                <Field label="Section Title (EN)" value={settings.order_title_en} onChange={(v) => setField('order_title_en', v)} />
+                <Field label="Alt Açıklama (TR)" value={settings.order_sub_tr} onChange={(v) => setField('order_sub_tr', v)} />
+                <Field label="Subtitle (EN)" value={settings.order_sub_en} onChange={(v) => setField('order_sub_en', v)} />
+                <Field label="WhatsApp Numarası (905...)" value={settings.phone} onChange={(v) => setField('phone', v)} />
+                <Field label="Instagram URL" value={settings.instagram_url} onChange={(v) => setField('instagram_url', v)} />
+                <Field label="Varsayılan WA Mesajı (TR)" value={settings.whatsapp_message_tr} onChange={(v) => setField('whatsapp_message_tr', v)} />
+                <Field label="Default WA Message (EN)" value={settings.whatsapp_message_en} onChange={(v) => setField('whatsapp_message_en', v)} />
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-4 pt-3 border-t border-[#DFD6CC]">
+                {[
+                  ['yemeksepeti', 'Yemeksepeti'],
+                  ['trendyol', 'Trendyol Yemek'],
+                  ['getir', 'Getir Yemek'],
+                  ['migros', 'Migros Yemek'],
+                ].map(([key, label]) => (
+                  <div key={key} className="space-y-1.5">
+                    <label className="flex items-center gap-2 text-xs font-medium">
+                      <input
+                        type="checkbox"
+                        checked={!!settings[`show_${key}`]}
+                        onChange={(e) => setField(`show_${key}`, e.target.checked)}
+                      />
+                      {label} aktif
+                    </label>
+                    <input
+                      placeholder={`${label} URL`}
+                      value={settings[`${key}_url`] || ''}
+                      onChange={(e) => setField(`${key}_url`, e.target.value)}
+                      className="w-full border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-1.5 text-sm"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <button className="bg-[#5E2C27] text-[#F7F3EE] px-5 py-2 text-sm inline-flex items-center gap-1.5">
+                <Save className="w-4 h-4" /> Kaydet
+              </button>
+            </form>
+          )}
+
+          {adminTab === 'footer' && (
+            <form onSubmit={saveSettings} className="border border-[#DFD6CC] bg-[#FAF7F2] p-6 space-y-5">
+              <h2 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">Footer &amp; İletişim Alanları</h2>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <Field label="Adres (TR)" value={settings.address_tr} onChange={(v) => setField('address_tr', v)} />
+                <Field label="Address (EN)" value={settings.address_en} onChange={(v) => setField('address_en', v)} />
+                <Field label="Çalışma Saatleri (TR)" value={settings.hours_tr} onChange={(v) => setField('hours_tr', v)} />
+                <Field label="Opening Hours (EN)" value={settings.hours_en} onChange={(v) => setField('hours_en', v)} />
+                <Field label="Instagram Etiketi" value={settings.footer_instagram_label} onChange={(v) => setField('footer_instagram_label', v)} />
+                <Field label="Instagram URL" value={settings.instagram_url} onChange={(v) => setField('instagram_url', v)} />
+                <Field label="Telif / Copyright (TR)" value={settings.footer_copyright_tr} onChange={(v) => setField('footer_copyright_tr', v)} />
+                <Field label="Copyright (EN)" value={settings.footer_copyright_en} onChange={(v) => setField('footer_copyright_en', v)} />
+                <Field label="Ek Footer Notu (TR)" value={settings.footer_note_tr} onChange={(v) => setField('footer_note_tr', v)} />
+                <Field label="Extra Footer Note (EN)" value={settings.footer_note_en} onChange={(v) => setField('footer_note_en', v)} />
+              </div>
+
+              <label className="flex items-center gap-2 text-sm pt-2 border-t border-[#DFD6CC]">
+                <input
+                  type="checkbox"
+                  checked={!!settings.show_admin_link_in_footer}
+                  onChange={(e) => setField('show_admin_link_in_footer', e.target.checked)}
+                />
+                Footer’da CMS / Admin bağlantısını göster
+              </label>
+
+              <button className="bg-[#5E2C27] text-[#F7F3EE] px-5 py-2 text-sm inline-flex items-center gap-1.5">
+                <Save className="w-4 h-4" /> Kaydet
+              </button>
+            </form>
+          )}
+
+          {adminTab === 'menu' && (
+            <section className="border border-[#DFD6CC] bg-[#FAF7F2] p-6 space-y-4">
+              <h2 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">
+                Menü Ürünleri, Açıklamalar &amp; Fotoğraflar
+              </h2>
+              <div className="divide-y divide-[#DFD6CC]">
+                {items.map((item) => (
+                  <div key={item.id} className="py-3 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-3 min-w-[200px]">
+                      {item.image_url ? (
+                        <img src={item.image_url} alt={item.name_tr} className="w-12 h-12 object-cover border border-[#DFD6CC]" />
+                      ) : (
+                        <div className="w-12 h-12 border border-dashed border-[#DFD6CC]" />
+                      )}
+                      <div>
+                        <div className="font-body-serif text-sm">{item.name_tr}</div>
+                        <div className="text-xs text-[#2C2623]/60">
+                          {item.ask_price ? 'Fiyat sorunuz' : `${item.price_single ?? '-'} TL`}
+                          {item.description_tr ? ' · Açıklama var' : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingItem({ ...item })}
+                        className="border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-1.5 text-xs hover:border-[#5E2C27]"
+                      >
+                        Düzenle
+                      </button>
+                      <label className="cursor-pointer inline-flex items-center gap-1.5 border border-[#7A9E7E] text-[#5E2C27] px-3 py-1.5 text-xs">
+                        <Upload className="w-3.5 h-3.5" />
+                        {uploadingId === item.id ? 'İşleniyor...' : 'Foto Yükle'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => e.target.files?.[0] && uploadItemPhoto(item, e.target.files[0], true)}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
         </main>
 
         {/* CMS Ürün Detay Düzenleme Modalı */}
@@ -433,46 +636,12 @@ export default function App() {
                 <h3 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">Ürün Düzenle</h3>
                 <button type="button" onClick={() => setEditingItem(null)}><X className="w-4 h-4" /></button>
               </div>
-
               <div className="grid sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs mb-1 text-[#2C2623]/70">Ad (TR)</label>
-                  <input
-                    className="w-full border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-2 text-sm"
-                    value={editingItem.name_tr}
-                    onChange={(e) => setEditingItem({ ...editingItem, name_tr: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs mb-1 text-[#2C2623]/70">Name (EN)</label>
-                  <input
-                    className="w-full border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-2 text-sm"
-                    value={editingItem.name_en}
-                    onChange={(e) => setEditingItem({ ...editingItem, name_en: e.target.value })}
-                  />
-                </div>
+                <Field label="Ad (TR)" value={editingItem.name_tr} onChange={(v) => setEditingItem({ ...editingItem, name_tr: v })} />
+                <Field label="Name (EN)" value={editingItem.name_en} onChange={(v) => setEditingItem({ ...editingItem, name_en: v })} />
               </div>
-
-              <div>
-                <label className="block text-xs mb-1 text-[#2C2623]/70">Açıklama (TR)</label>
-                <textarea
-                  rows={2}
-                  className="w-full border border-[#DFD6CC] bg-[#F7F3EE] p-2.5 text-sm"
-                  value={editingItem.description_tr || ''}
-                  onChange={(e) => setEditingItem({ ...editingItem, description_tr: e.target.value })}
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs mb-1 text-[#2C2623]/70">Description (EN)</label>
-                <textarea
-                  rows={2}
-                  className="w-full border border-[#DFD6CC] bg-[#F7F3EE] p-2.5 text-sm"
-                  value={editingItem.description_en || ''}
-                  onChange={(e) => setEditingItem({ ...editingItem, description_en: e.target.value })}
-                />
-              </div>
-
+              <Field label="Açıklama (TR)" value={editingItem.description_tr} onChange={(v) => setEditingItem({ ...editingItem, description_tr: v })} textarea />
+              <Field label="Description (EN)" value={editingItem.description_en} onChange={(v) => setEditingItem({ ...editingItem, description_en: v })} textarea />
               <div className="grid sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs mb-1 text-[#2C2623]/70">Tekil Fiyat (TL)</label>
@@ -493,7 +662,6 @@ export default function App() {
                   />
                 </div>
               </div>
-
               <label className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
@@ -502,7 +670,6 @@ export default function App() {
                 />
                 “Fiyat sorunuz” olarak göster
               </label>
-
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setEditingItem(null)} className="border border-[#DFD6CC] px-4 py-2 text-xs">
                   İptal
@@ -524,10 +691,10 @@ export default function App() {
         <div className="max-w-5xl mx-auto px-6 h-16 flex items-center justify-between">
           <a href="#top" className="font-editorial text-2xl text-[#5E2C27]">{settings.brand_name}</a>
           <nav className="hidden sm:flex gap-6 text-xs font-ui tracking-wider uppercase text-[#2C2623]/80">
-            <a href="#menu">{lang === 'tr' ? 'Menü' : 'Menu'}</a>
-            <a href="#story">{lang === 'tr' ? 'Hikayemiz' : 'Story'}</a>
-            <a href="#order">{lang === 'tr' ? 'Sipariş' : 'Order'}</a>
-            <a href="#contact">{lang === 'tr' ? 'İletişim' : 'Contact'}</a>
+            <a href="#menu">{lang === 'tr' ? settings.nav_menu_tr : settings.nav_menu_en}</a>
+            <a href="#story">{lang === 'tr' ? settings.nav_story_tr : settings.nav_story_en}</a>
+            <a href="#order">{lang === 'tr' ? settings.nav_order_tr : settings.nav_order_en}</a>
+            <a href="#contact">{lang === 'tr' ? settings.nav_contact_tr : settings.nav_contact_en}</a>
           </nav>
           <div className="flex border border-[#DFD6CC] text-xs font-ui">
             <button onClick={() => setLang('tr')} className={`px-2.5 py-1 ${lang === 'tr' ? 'bg-[#5E2C27] text-[#F7F3EE]' : ''}`}>TR</button>
@@ -537,10 +704,11 @@ export default function App() {
       </header>
 
       <section id="top" className="max-w-3xl mx-auto px-6 py-20 text-center space-y-6">
-        <div className="mx-auto w-52 h-64 flex items-center justify-center">
+        <div className="mx-auto w-56 h-64 flex items-center justify-center">
           <img
             src={settings.logo_url || '/logo.jpeg'}
             alt={settings.brand_name}
+            onError={(e) => { e.currentTarget.src = '/logo.jpeg'; }}
             className={`w-full h-full object-contain ${settings.logo_filter_enabled ? 'ju-logo-clean' : ''}`}
           />
         </div>
@@ -549,7 +717,7 @@ export default function App() {
         </p>
         <div className="flex justify-center gap-4 text-xs font-ui uppercase tracking-widest">
           <a href="#menu" className="bg-[#5E2C27] text-[#F7F3EE] px-6 py-3">
-            {lang === 'tr' ? 'Menüyü İncele' : 'View Menu'}
+            {lang === 'tr' ? settings.hero_cta_menu_tr : settings.hero_cta_menu_en}
           </a>
           <button
             type="button"
@@ -557,7 +725,7 @@ export default function App() {
             className="border border-[#7A9E7E] text-[#5E2C27] px-6 py-3 inline-flex items-center gap-2 hover:bg-[#FAF7F2]"
           >
             <ShoppingBag className="w-4 h-4" />
-            {lang === 'tr' ? 'Sipariş Ver' : 'Order Now'}
+            {lang === 'tr' ? settings.hero_cta_order_tr : settings.hero_cta_order_en}
           </button>
         </div>
       </section>
@@ -622,23 +790,20 @@ export default function App() {
 
       <section id="story" className="max-w-2xl mx-auto px-6 py-16 text-center space-y-4 border-t border-[#DFD6CC]">
         <h2 className="font-display-caps tracking-[0.2em] text-sm text-[#5E2C27]">
-          {lang === 'tr' ? 'Hikayemiz' : 'Our Story'}
+          {lang === 'tr' ? settings.story_title_tr : settings.story_title_en}
         </h2>
         <p className="font-body-serif leading-relaxed text-[#2C2623]/90">
           {lang === 'tr' ? settings.story_tr : settings.story_en}
         </p>
       </section>
 
-      {/* Sipariş Kanalları Bölümü */}
       <section id="order" className="max-w-4xl mx-auto px-6 py-16 border-t border-[#DFD6CC] space-y-8">
         <div className="text-center space-y-2">
           <h2 className="font-display-caps tracking-[0.2em] text-sm text-[#5E2C27]">
-            {lang === 'tr' ? 'Sipariş Kanalları' : 'Order Channels'}
+            {lang === 'tr' ? settings.order_title_tr : settings.order_title_en}
           </h2>
           <p className="font-body-serif text-sm text-[#2C2623]/75">
-            {lang === 'tr'
-              ? 'Özel gün pastaları ve günlük hazırlıklar için size en uygun kanalı seçin.'
-              : 'Choose your preferred channel for custom cakes and daily bakes.'}
+            {lang === 'tr' ? settings.order_sub_tr : settings.order_sub_en}
           </p>
         </div>
 
@@ -666,11 +831,21 @@ export default function App() {
       </section>
 
       <footer id="contact" className="border-t border-[#DFD6CC] py-10 px-6 text-center text-xs font-ui space-y-3">
-        <div>{lang === 'tr' ? settings.address_tr : settings.address_en} · {lang === 'tr' ? settings.hours_tr : settings.hours_en}</div>
-        <div className="flex justify-center gap-4">
+        <div>
+          {lang === 'tr' ? settings.address_tr : settings.address_en} · {lang === 'tr' ? settings.hours_tr : settings.hours_en}
+        </div>
+        {(lang === 'tr' ? settings.footer_note_tr : settings.footer_note_en) && (
+          <div className="text-[#2C2623]/70">
+            {lang === 'tr' ? settings.footer_note_tr : settings.footer_note_en}
+          </div>
+        )}
+        <div className="flex justify-center items-center gap-4">
           <a href={settings.instagram_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[#5E2C27]">
-            <Instagram className="w-4 h-4" /> @jucakenbake
+            <Instagram className="w-4 h-4" /> {settings.footer_instagram_label || '@jucakenbake'}
           </a>
+          <span className="text-[#2C2623]/50">
+            {lang === 'tr' ? settings.footer_copyright_tr : settings.footer_copyright_en}
+          </span>
           {settings.show_admin_link_in_footer && (
             <button onClick={() => navigate('/admin')} className="text-[#2C2623]/50 hover:text-[#5E2C27]">
               CMS
@@ -679,7 +854,7 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Müşteri Ürün Detay Popup */}
+      {/* Ürün Detay Popup */}
       {selectedItem && (() => {
         const { item, cat } = selectedItem;
         const itemName = lang === 'tr' ? item.name_tr : item.name_en;
@@ -747,7 +922,7 @@ export default function App() {
                   className="w-full bg-[#5E2C27] text-[#F7F3EE] py-3 text-xs font-ui uppercase tracking-widest flex items-center justify-center gap-2 hover:opacity-95"
                 >
                   <ShoppingBag className="w-4 h-4" />
-                  {lang === 'tr' ? 'Sipariş Ver' : 'Order Now'}
+                  {lang === 'tr' ? settings.hero_cta_order_tr : settings.hero_cta_order_en}
                 </button>
               </div>
             </div>

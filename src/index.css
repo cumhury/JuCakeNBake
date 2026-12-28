@@ -16,7 +16,5 @@
 /* src/index.css */
 .ju-logo-clean {
   mix-blend-mode: multiply;
-  filter: contrast(1.12) saturate(0.75) brightness(1.04);
-  -webkit-mask-image: radial-gradient(ellipse 72% 84% at 50% 50%, #000 78%, transparent 100%);
-  mask-image: radial-gradient(ellipse 72% 84% at 50% 50%, #000 78%, transparent 100%);
+  filter: contrast(1.06) saturate(0.92);
 }
