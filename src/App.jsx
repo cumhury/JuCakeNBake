@@ -1,7 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from './lib/supabase';
 import { applyJuFilterAndCompress } from './lib/juFilter';
-import { Instagram, Lock, LogOut, MessageCircle, Upload, X, Save } from 'lucide-react';
+import {
+  ArrowDown,
+  ExternalLink,
+  Instagram,
+  Lock,
+  LogOut,
+  MessageCircle,
+  Save,
+  ShoppingBag,
+  Upload,
+  X,
+} from 'lucide-react';
 
 const DEFAULT_SETTINGS = {
   brand_name: 'Ju Cake & Bake',
@@ -17,7 +28,16 @@ const DEFAULT_SETTINGS = {
   hours_en: 'Tue – Sun: 10:00 – 20:00',
   phone: '+90 500 000 00 00',
   whatsapp_message_tr: 'Merhaba, Ju Cake & Bake’ten sipariş vermek istiyorum.',
+  whatsapp_message_en: 'Hello, I would like to place an order from Ju Cake & Bake.',
   instagram_url: 'https://www.instagram.com/jucakenbake',
+  yemeksepeti_url: '',
+  trendyol_url: '',
+  getir_url: '',
+  migros_url: '',
+  show_yemeksepeti: false,
+  show_trendyol: false,
+  show_getir: false,
+  show_migros: false,
   show_admin_link_in_footer: true,
   logo_url: '/logo.jpeg',
   logo_filter_enabled: true,
@@ -30,6 +50,7 @@ export default function App() {
   const [items, setItems] = useState([]);
   const [activeCat, setActiveCat] = useState('all');
   const [selectedItem, setSelectedItem] = useState(null);
+  const [orderModalItem, setOrderModalItem] = useState(null); // null = kapalı, false = genel sipariş, item = ürünlü sipariş
 
   // Admin state
   const [isAdminRoute, setIsAdminRoute] = useState(() => window.location.pathname.startsWith('/admin'));
@@ -54,6 +75,7 @@ export default function App() {
     const onKey = (e) => {
       if (e.key === 'Escape') {
         setSelectedItem(null);
+        setOrderModalItem(null);
         setEditingItem(null);
       }
     };
@@ -94,6 +116,68 @@ export default function App() {
         rows: items.filter((it) => it.category_id === cat.id && it.is_available),
       }));
   }, [categories, items, activeCat]);
+
+  const buildWhatsAppUrl = (item = null) => {
+    const cleanPhone = (settings.phone || '').replace(/\D/g, '');
+    const itemName = item ? (lang === 'tr' ? item.name_tr : item.name_en) : '';
+    const msg = item
+      ? lang === 'tr'
+        ? `Merhaba, Ju Cake & Bake'ten "${itemName}" için sipariş/bilgi almak istiyorum.`
+        : `Hello, I would like to order/inquire about "${itemName}" from Ju Cake & Bake.`
+      : lang === 'tr'
+      ? settings.whatsapp_message_tr
+      : settings.whatsapp_message_en;
+    return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`;
+  };
+
+  const platforms = useMemo(() => {
+    const list = [
+      {
+        key: 'whatsapp',
+        label: 'WhatsApp',
+        sub: lang === 'tr' ? 'Doğrudan mesajla sipariş' : 'Order via direct message',
+        url: buildWhatsAppUrl(orderModalItem || null),
+        enabled: true,
+        accent: true,
+      },
+      {
+        key: 'yemeksepeti',
+        label: 'Yemeksepeti',
+        sub: lang === 'tr' ? 'Kurye ile teslimat' : 'Courier delivery',
+        url: settings.yemeksepeti_url,
+        enabled: !!settings.show_yemeksepeti && !!settings.yemeksepeti_url,
+      },
+      {
+        key: 'trendyol',
+        label: 'Trendyol Yemek',
+        sub: lang === 'tr' ? 'Kurye ile teslimat' : 'Courier delivery',
+        url: settings.trendyol_url,
+        enabled: !!settings.show_trendyol && !!settings.trendyol_url,
+      },
+      {
+        key: 'getir',
+        label: 'Getir Yemek',
+        sub: lang === 'tr' ? 'Kurye ile teslimat' : 'Courier delivery',
+        url: settings.getir_url,
+        enabled: !!settings.show_getir && !!settings.getir_url,
+      },
+      {
+        key: 'migros',
+        label: 'Migros Yemek',
+        sub: lang === 'tr' ? 'Kurye ile teslimat' : 'Courier delivery',
+        url: settings.migros_url,
+        enabled: !!settings.show_migros && !!settings.migros_url,
+      },
+      {
+        key: 'instagram',
+        label: 'Instagram',
+        sub: '@jucakenbake',
+        url: settings.instagram_url || 'https://www.instagram.com/jucakenbake',
+        enabled: true,
+      },
+    ];
+    return list.filter((p) => p.enabled);
+  }, [settings, lang, orderModalItem]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -215,25 +299,69 @@ export default function App() {
             </div>
           )}
 
-          {/* Ayarlar & Footer CMS Linki & Logo */}
-          <form onSubmit={saveSettings} className="border border-[#DFD6CC] bg-[#FAF7F2] p-6 space-y-4">
-            <h2 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">Genel Ayarlar &amp; Logo</h2>
-            <label className="flex items-center gap-2 text-sm">
+          {/* Ayarlar & Sipariş Kanalları & Logo */}
+          <form onSubmit={saveSettings} className="border border-[#DFD6CC] bg-[#FAF7F2] p-6 space-y-5">
+            <h2 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">Genel Ayarlar, Logo &amp; Sipariş Kanalları</h2>
+            <div className="flex flex-wrap gap-6">
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={!!settings.show_admin_link_in_footer}
+                  onChange={(e) => setSettings({ ...settings, show_admin_link_in_footer: e.target.checked })}
+                />
+                Footer’da CMS bağlantısını göster
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={!!settings.logo_filter_enabled}
+                  onChange={(e) => setSettings({ ...settings, logo_filter_enabled: e.target.checked })}
+                />
+                Logoya uyum filtresi uygula
+              </label>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3">
               <input
-                type="checkbox"
-                checked={!!settings.show_admin_link_in_footer}
-                onChange={(e) => setSettings({ ...settings, show_admin_link_in_footer: e.target.checked })}
+                placeholder="WhatsApp Numarası (905...)"
+                value={settings.phone || ''}
+                onChange={(e) => setSettings({ ...settings, phone: e.target.value })}
+                className="border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-2 text-sm"
               />
-              Footer’da CMS / Admin bağlantısını göster (FR-1)
-            </label>
-            <label className="flex items-center gap-2 text-sm">
               <input
-                type="checkbox"
-                checked={!!settings.logo_filter_enabled}
-                onChange={(e) => setSettings({ ...settings, logo_filter_enabled: e.target.checked })}
+                placeholder="Instagram URL"
+                value={settings.instagram_url || ''}
+                onChange={(e) => setSettings({ ...settings, instagram_url: e.target.value })}
+                className="border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-2 text-sm"
               />
-              Kurumsal logoya krem/adaçayı uyum filtresi uygula (FR-3)
-            </label>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3 pt-2 border-t border-[#DFD6CC]">
+              {[
+                ['yemeksepeti', 'Yemeksepeti'],
+                ['trendyol', 'Trendyol Yemek'],
+                ['getir', 'Getir Yemek'],
+                ['migros', 'Migros Yemek'],
+              ].map(([key, label]) => (
+                <div key={key} className="space-y-1">
+                  <label className="flex items-center gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={!!settings[`show_${key}`]}
+                      onChange={(e) => setSettings({ ...settings, [`show_${key}`]: e.target.checked })}
+                    />
+                    {label} aktif
+                  </label>
+                  <input
+                    placeholder={`${label} URL`}
+                    value={settings[`${key}_url`] || ''}
+                    onChange={(e) => setSettings({ ...settings, [`${key}_url`]: e.target.value })}
+                    className="w-full border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-1.5 text-sm"
+                  />
+                </div>
+              ))}
+            </div>
+
             <textarea
               rows={2}
               value={settings.story_tr}
@@ -390,8 +518,6 @@ export default function App() {
     );
   }
 
-  const waHref = `https://wa.me/${settings.phone.replace(/\D/g, '')}?text=${encodeURIComponent(settings.whatsapp_message_tr)}`;
-
   return (
     <div className="min-h-screen bg-[#F7F3EE] text-[#2C2623]">
       <header className="sticky top-0 z-20 bg-[#F7F3EE]/90 backdrop-blur border-b border-[#DFD6CC]">
@@ -400,6 +526,7 @@ export default function App() {
           <nav className="hidden sm:flex gap-6 text-xs font-ui tracking-wider uppercase text-[#2C2623]/80">
             <a href="#menu">{lang === 'tr' ? 'Menü' : 'Menu'}</a>
             <a href="#story">{lang === 'tr' ? 'Hikayemiz' : 'Story'}</a>
+            <a href="#order">{lang === 'tr' ? 'Sipariş' : 'Order'}</a>
             <a href="#contact">{lang === 'tr' ? 'İletişim' : 'Contact'}</a>
           </nav>
           <div className="flex border border-[#DFD6CC] text-xs font-ui">
@@ -424,9 +551,14 @@ export default function App() {
           <a href="#menu" className="bg-[#5E2C27] text-[#F7F3EE] px-6 py-3">
             {lang === 'tr' ? 'Menüyü İncele' : 'View Menu'}
           </a>
-          <a href={waHref} target="_blank" rel="noreferrer" className="border border-[#7A9E7E] text-[#5E2C27] px-6 py-3 inline-flex items-center gap-2">
-            <MessageCircle className="w-4 h-4" /> WhatsApp
-          </a>
+          <button
+            type="button"
+            onClick={() => setOrderModalItem(false)}
+            className="border border-[#7A9E7E] text-[#5E2C27] px-6 py-3 inline-flex items-center gap-2 hover:bg-[#FAF7F2]"
+          >
+            <ShoppingBag className="w-4 h-4" />
+            {lang === 'tr' ? 'Sipariş Ver' : 'Order Now'}
+          </button>
         </div>
       </section>
 
@@ -497,6 +629,42 @@ export default function App() {
         </p>
       </section>
 
+      {/* Sipariş Kanalları Bölümü */}
+      <section id="order" className="max-w-4xl mx-auto px-6 py-16 border-t border-[#DFD6CC] space-y-8">
+        <div className="text-center space-y-2">
+          <h2 className="font-display-caps tracking-[0.2em] text-sm text-[#5E2C27]">
+            {lang === 'tr' ? 'Sipariş Kanalları' : 'Order Channels'}
+          </h2>
+          <p className="font-body-serif text-sm text-[#2C2623]/75">
+            {lang === 'tr'
+              ? 'Özel gün pastaları ve günlük hazırlıklar için size en uygun kanalı seçin.'
+              : 'Choose your preferred channel for custom cakes and daily bakes.'}
+          </p>
+        </div>
+
+        <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-4">
+          {platforms.map((p) => (
+            <a
+              key={p.key}
+              href={p.url}
+              target="_blank"
+              rel="noreferrer"
+              className={`border p-5 flex items-center justify-between transition-colors ${
+                p.accent
+                  ? 'border-[#5E2C27] bg-[#FAF7F2] text-[#5E2C27]'
+                  : 'border-[#DFD6CC] bg-[#FAF7F2]/60 text-[#2C2623] hover:border-[#7A9E7E]'
+              }`}
+            >
+              <div>
+                <div className="font-body-serif text-base">{p.label}</div>
+                <div className="text-xs font-ui text-[#2C2623]/60">{p.sub}</div>
+              </div>
+              {p.key === 'whatsapp' ? <MessageCircle className="w-4 h-4" /> : <ExternalLink className="w-4 h-4 opacity-70" />}
+            </a>
+          ))}
+        </div>
+      </section>
+
       <footer id="contact" className="border-t border-[#DFD6CC] py-10 px-6 text-center text-xs font-ui space-y-3">
         <div>{lang === 'tr' ? settings.address_tr : settings.address_en} · {lang === 'tr' ? settings.hours_tr : settings.hours_en}</div>
         <div className="flex justify-center gap-4">
@@ -516,11 +684,6 @@ export default function App() {
         const { item, cat } = selectedItem;
         const itemName = lang === 'tr' ? item.name_tr : item.name_en;
         const itemDesc = lang === 'tr' ? item.description_tr : item.description_en;
-        const itemWa = `https://wa.me/${settings.phone.replace(/\D/g, '')}?text=${encodeURIComponent(
-          lang === 'tr'
-            ? `Merhaba, ${itemName} hakkında bilgi/sipariş almak istiyorum.`
-            : `Hello, I would like to inquire/order ${itemName}.`
-        )}`;
 
         return (
           <div
@@ -575,20 +738,96 @@ export default function App() {
                   )}
                 </div>
 
-                <a
-                  href={itemWa}
-                  target="_blank"
-                  rel="noreferrer"
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedItem(null);
+                    setOrderModalItem(item);
+                  }}
                   className="w-full bg-[#5E2C27] text-[#F7F3EE] py-3 text-xs font-ui uppercase tracking-widest flex items-center justify-center gap-2 hover:opacity-95"
                 >
-                  <MessageCircle className="w-4 h-4" />
-                  {lang === 'tr' ? 'WhatsApp ile Sipariş Ver' : 'Order via WhatsApp'}
-                </a>
+                  <ShoppingBag className="w-4 h-4" />
+                  {lang === 'tr' ? 'Sipariş Ver' : 'Order Now'}
+                </button>
               </div>
             </div>
           </div>
         );
       })()}
+
+      {/* Sipariş Seçenekleri Popup */}
+      {orderModalItem !== null && (
+        <div
+          className="fixed inset-0 z-50 bg-[#2C2623]/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setOrderModalItem(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-[#FAF7F2] border border-[#DFD6CC] p-6 space-y-5 shadow-xl"
+          >
+            <div className="flex justify-between items-start border-b border-[#DFD6CC] pb-3">
+              <div>
+                <div className="text-[11px] font-display-caps tracking-[0.18em] text-[#7A9E7E]">
+                  {lang === 'tr' ? 'Sipariş Seçenekleri' : 'Order Options'}
+                </div>
+                <h3 className="font-editorial text-2xl text-[#5E2C27]">
+                  {orderModalItem
+                    ? lang === 'tr'
+                      ? orderModalItem.name_tr
+                      : orderModalItem.name_en
+                    : lang === 'tr'
+                    ? 'Nereden Sipariş Vermek İstersiniz?'
+                    : 'Where Would You Like to Order?'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOrderModalItem(null)}
+                className="p-1 text-[#2C2623]/60 hover:text-[#5E2C27]"
+                aria-label="Kapat"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {platforms.map((p) => (
+                <a
+                  key={p.key}
+                  href={p.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={`w-full border px-4 py-3 flex items-center justify-between transition-colors ${
+                    p.accent
+                      ? 'border-[#5E2C27] bg-[#5E2C27] text-[#F7F3EE]'
+                      : 'border-[#DFD6CC] bg-[#F7F3EE] text-[#2C2623] hover:border-[#7A9E7E]'
+                  }`}
+                >
+                  <div>
+                    <div className="text-sm font-ui font-medium">{p.label}</div>
+                    <div className={`text-xs ${p.accent ? 'text-[#F7F3EE]/80' : 'text-[#2C2623]/60'}`}>{p.sub}</div>
+                  </div>
+                  {p.key === 'whatsapp' ? <MessageCircle className="w-4 h-4" /> : <ExternalLink className="w-4 h-4" />}
+                </a>
+              ))}
+            </div>
+
+            <div className="pt-2 border-t border-[#DFD6CC] flex justify-between items-center text-xs font-ui">
+              <span className="text-[#2C2623]/60">
+                {lang === 'tr' ? 'Tüm kanalları sayfada gör' : 'View all channels on page'}
+              </span>
+              <a
+                href="#order"
+                onClick={() => setOrderModalItem(null)}
+                className="inline-flex items-center gap-1 text-[#5E2C27] underline"
+              >
+                {lang === 'tr' ? 'Sipariş Bölümüne Git' : 'Go to Order Section'}
+                <ArrowDown className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
