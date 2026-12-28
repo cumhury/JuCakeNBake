@@ -1,0 +1,14 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.font-editorial { font-family: 'Cormorant Garamond', Georgia, serif; }
+.font-display-caps { font-family: 'Cinzel', Georgia, serif; }
+.font-body-serif { font-family: 'Lora', Georgia, serif; }
+.font-ui { font-family: 'DM Sans', system-ui, sans-serif; }
+
+/* Logodaki pudra pembe/mint zemini krem sayfaya yedirmek için */
+.ju-logo-blend {
+  mix-blend-mode: multiply;
+  filter: contrast(1.06) saturate(0.82) brightness(1.03);
+}
