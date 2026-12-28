@@ -265,11 +265,11 @@ export default function App() {
       </header>
 
       <section id="top" className="max-w-3xl mx-auto px-6 py-20 text-center space-y-6">
-        <div className="mx-auto w-44 h-44 rounded-full border border-[#7A9E7E]/60 flex items-center justify-center overflow-hidden bg-[#F7F3EE]">
+        <div className="mx-auto w-52 h-64 flex items-center justify-center">
           <img
             src={settings.logo_url || '/logo.jpeg'}
             alt={settings.brand_name}
-            className={`w-full h-full object-contain p-3 ${settings.logo_filter_enabled ? 'ju-logo-blend' : ''}`}
+            className={`w-full h-full object-contain ${settings.logo_filter_enabled ? 'ju-logo-clean' : ''}`}
           />
         </div>
         <p className="font-body-serif italic text-lg text-[#2C2623]/85">
