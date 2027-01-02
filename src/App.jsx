@@ -6,6 +6,7 @@ import {
   ArrowDown,
   Check,
   Copy,
+  Edit3,
   ExternalLink,
   Instagram,
   Lock,
@@ -75,6 +76,37 @@ const DEFAULT_SETTINGS = {
   logo_url: '/logo.jpeg',
   logo_filter_enabled: true,
 };
+
+const GENERAL_CAT_ID = 'genel';
+
+function slugifyCategoryId(name) {
+  const base = (name || 'kategori')
+    .toLowerCase()
+    .replace(/ğ/g, 'g')
+    .replace(/ü/g, 'u')
+    .replace(/ş/g, 's')
+    .replace(/ı/g, 'i')
+    .replace(/ö/g, 'o')
+    .replace(/ç/g, 'c')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 28);
+  const suffix = Math.random().toString(36).slice(2, 6);
+  return `${base || 'cat'}-${suffix}`;
+}
+
+function makeEmptyCategory(nextSortOrder = 1) {
+  return {
+    id: '',
+    name_tr: '',
+    name_en: '',
+    col1_tr: 'Adet',
+    col1_en: 'Each',
+    col2_tr: '',
+    col2_en: '',
+    sort_order: nextSortOrder,
+  };
+}
 
 function makeEmptyItem(defaultCategoryId = '', nextSortOrder = 1) {
   return {
@@ -161,6 +193,16 @@ export default function App() {
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
 
+  // Kategori yönetimi state'leri
+  const [editingCat, setEditingCat] = useState(null);
+  const [creatingCat, setCreatingCat] = useState(null);
+  const [savingCat, setSavingCat] = useState(false);
+  const [pendingCatDelete, setPendingCatDelete] = useState(null); // { cat, itemCount }
+  const [deletingCatId, setDeletingCatId] = useState(null);
+
+  // Son ürün silindiğinde kategori silme sorusu
+  const [lastItemDeletePrompt, setLastItemDeletePrompt] = useState(null); // { catId, catName }
+
   useEffect(() => {
     localStorage.setItem('ju_lang', lang);
   }, [lang]);
@@ -184,6 +226,10 @@ export default function App() {
         setEditingItem(null);
         setCreatingItem(null);
         setConfirmDeleteId(null);
+        setEditingCat(null);
+        setCreatingCat(null);
+        setPendingCatDelete(null);
+        setLastItemDeletePrompt(null);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -198,7 +244,10 @@ export default function App() {
       supabase.from('menu_items').select('*').order('sort_order'),
     ]);
     if (s) setSettings({ ...DEFAULT_SETTINGS, ...s });
-    if (c) setCategories(c);
+    if (c) {
+      setCategories(c);
+      setActiveCat((prev) => (prev === 'all' || c.some((x) => x.id === prev) ? prev : 'all'));
+    }
     if (i) setItems(i);
   };
 
@@ -217,14 +266,19 @@ export default function App() {
 
   const setField = (key, val) => setSettings((prev) => ({ ...prev, [key]: val }));
 
+  // Canlı menüde yalnızca en az 1 müsait ürünü bulunan kategoriler görünür
+  const visibleCategories = useMemo(() => {
+    return categories.filter((c) => items.some((it) => it.category_id === c.id && it.is_available));
+  }, [categories, items]);
+
   const grouped = useMemo(() => {
-    return categories
+    return visibleCategories
       .filter((c) => activeCat === 'all' || c.id === activeCat)
       .map((cat) => ({
         cat,
         rows: items.filter((it) => it.category_id === cat.id && it.is_available),
       }));
-  }, [categories, items, activeCat]);
+  }, [visibleCategories, items, activeCat]);
 
   const categoryNameMap = useMemo(() => {
     const map = {};
@@ -233,6 +287,34 @@ export default function App() {
     });
     return map;
   }, [categories]);
+
+  const categoryItemCounts = useMemo(() => {
+    const counts = {};
+    items.forEach((it) => {
+      counts[it.category_id] = (counts[it.category_id] || 0) + 1;
+    });
+    return counts;
+  }, [items]);
+
+  const ensureGeneralCategory = async () => {
+    const existing = categories.find((c) => c.id === GENERAL_CAT_ID || c.name_tr?.toLowerCase() === 'genel');
+    if (existing) return existing.id;
+
+    const maxSort = categories.reduce((m, c) => Math.max(m, Number(c.sort_order) || 0), 0);
+    const newGenel = {
+      id: GENERAL_CAT_ID,
+      name_tr: 'Genel',
+      name_en: 'General',
+      col1_tr: 'Adet',
+      col1_en: 'Each',
+      col2_tr: '',
+      col2_en: '',
+      sort_order: maxSort + 1,
+    };
+    const { error } = await supabase.from('menu_categories').upsert([newGenel]);
+    if (error) throw error;
+    return GENERAL_CAT_ID;
+  };
 
   const addToBag = (item, cat, variant = 'single') => {
     const label =
@@ -256,7 +338,7 @@ export default function App() {
       if (found) {
         return prev.map((x) => (x.key === key ? { ...x, qty: x.qty + 1 } : x));
       }
-      return [...prev, { key, name, variantLabel: label, unitPrice: unitPrice || 0, askPrice: !!item.ask_price, qty: 1 }];
+      return [...prev, { key, itemId: item.id, name, variantLabel: label, unitPrice: unitPrice || 0, askPrice: !!item.ask_price, qty: 1 }];
     });
     setBagOpen(true);
   };
@@ -433,6 +515,117 @@ export default function App() {
     }
   };
 
+  // Kategori CRUD
+  const createCategory = async (e) => {
+    e.preventDefault();
+    if (!supabase || !creatingCat) return;
+    if (!creatingCat.name_tr.trim() || !creatingCat.name_en.trim()) {
+      setStatusMsg('TR ve EN kategori adları zorunludur.');
+      return;
+    }
+
+    setSavingCat(true);
+    const payload = {
+      id: slugifyCategoryId(creatingCat.name_tr),
+      name_tr: creatingCat.name_tr.trim(),
+      name_en: creatingCat.name_en.trim(),
+      col1_tr: (creatingCat.col1_tr || 'Adet').trim(),
+      col1_en: (creatingCat.col1_en || 'Each').trim(),
+      col2_tr: (creatingCat.col2_tr || '').trim(),
+      col2_en: (creatingCat.col2_en || '').trim(),
+      sort_order: Number(creatingCat.sort_order) || categories.length + 1,
+    };
+
+    const { error } = await supabase.from('menu_categories').insert([payload]);
+    setSavingCat(false);
+
+    if (error) {
+      setStatusMsg(error.message);
+      return;
+    }
+
+    setCreatingCat(null);
+    await loadData();
+    setStatusMsg(`"${payload.name_tr}" kategorisi eklendi. Canlı sitede görünmesi için içine en az 1 ürün eklemelisiniz.`);
+  };
+
+  const saveCategory = async (e) => {
+    e.preventDefault();
+    if (!supabase || !editingCat) return;
+    if (!editingCat.name_tr.trim() || !editingCat.name_en.trim()) {
+      setStatusMsg('TR ve EN kategori adları zorunludur.');
+      return;
+    }
+
+    setSavingCat(true);
+    const { error } = await supabase
+      .from('menu_categories')
+      .update({
+        name_tr: editingCat.name_tr.trim(),
+        name_en: editingCat.name_en.trim(),
+        col1_tr: (editingCat.col1_tr || 'Adet').trim(),
+        col1_en: (editingCat.col1_en || 'Each').trim(),
+        col2_tr: (editingCat.col2_tr || '').trim(),
+        col2_en: (editingCat.col2_en || '').trim(),
+        sort_order: Number(editingCat.sort_order) || 1,
+      })
+      .eq('id', editingCat.id);
+    setSavingCat(false);
+
+    if (error) {
+      setStatusMsg(error.message);
+      return;
+    }
+
+    setEditingCat(null);
+    await loadData();
+    setStatusMsg(`"${editingCat.name_tr}" kategorisi güncellendi.`);
+  };
+
+  const requestDeleteCategory = (cat) => {
+    if (cat.id === GENERAL_CAT_ID) {
+      setStatusMsg('"Genel" kategorisi sistem varsayılanıdır ve silinemez.');
+      return;
+    }
+    const itemCount = categoryItemCounts[cat.id] || 0;
+    setPendingCatDelete({ cat, itemCount });
+  };
+
+  const executeDeleteCategory = async (cat) => {
+    if (!supabase || !cat?.id) return;
+    setDeletingCatId(cat.id);
+
+    try {
+      const remainingItems = items.filter((it) => it.category_id === cat.id);
+      if (remainingItems.length > 0) {
+        const generalId = await ensureGeneralCategory();
+        const { error: moveErr } = await supabase
+          .from('menu_items')
+          .update({ category_id: generalId })
+          .eq('category_id', cat.id);
+        if (moveErr) throw moveErr;
+      }
+
+      const { error: delErr } = await supabase.from('menu_categories').delete().eq('id', cat.id);
+      if (delErr) throw delErr;
+
+      if (activeCat === cat.id) setActiveCat('all');
+      setPendingCatDelete(null);
+      setLastItemDeletePrompt(null);
+      await loadData();
+      setStatusMsg(
+        remainingItems.length > 0
+          ? `"${cat.name_tr}" silindi; ${remainingItems.length} ürün "Genel" kategorisine taşındı.`
+          : `"${cat.name_tr}" kategorisi silindi.`
+      );
+    } catch (err) {
+      setStatusMsg(err.message);
+    } finally {
+      setDeletingCatId(null);
+    }
+  };
+
+  // Ürün CRUD
   const createItem = async (e) => {
     e.preventDefault();
     if (!supabase || !creatingItem) return;
@@ -516,6 +709,11 @@ export default function App() {
   const deleteItem = async (item) => {
     if (!supabase || !item?.id) return;
     setDeletingId(item.id);
+
+    const catId = item.category_id;
+    const remainingInCat = items.filter((it) => it.category_id === catId && it.id !== item.id);
+    const parentCat = categories.find((c) => c.id === catId);
+
     const { error } = await supabase.from('menu_items').delete().eq('id', item.id);
     setDeletingId(null);
     setConfirmDeleteId(null);
@@ -525,9 +723,16 @@ export default function App() {
       return;
     }
 
+    setBag((prev) => prev.filter((x) => x.itemId !== item.id));
     if (editingItem?.id === item.id) setEditingItem(null);
     await loadData();
-    setStatusMsg(`${item.name_tr} menüden silindi.`);
+
+    if (parentCat && parentCat.id !== GENERAL_CAT_ID && remainingInCat.length === 0) {
+      setLastItemDeletePrompt({ catId: parentCat.id, catName: parentCat.name_tr });
+      setStatusMsg(`${item.name_tr} silindi; "${parentCat.name_tr}" kategorisinde ürün kalmadı.`);
+    } else {
+      setStatusMsg(`${item.name_tr} menüden silindi.`);
+    }
   };
 
   const removeItemPhoto = async (item) => {
@@ -621,6 +826,7 @@ export default function App() {
       ['content', 'Hero & Hikaye'],
       ['order', 'Sipariş & Notlar'],
       ['footer', 'Footer & İletişim'],
+      ['categories', 'Kategoriler'],
       ['menu', 'Menü Ürünleri'],
     ];
 
@@ -644,6 +850,39 @@ export default function App() {
             <div className="border border-[#7A9E7E] bg-[#FAF7F2] px-4 py-2 text-sm flex justify-between">
               <span>{statusMsg}</span>
               <button onClick={() => setStatusMsg('')}><X className="w-4 h-4" /></button>
+            </div>
+          )}
+
+          {lastItemDeletePrompt && (
+            <div className="border border-[#5E2C27] bg-[#FAF7F2] px-4 py-3 text-sm flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <strong>&ldquo;{lastItemDeletePrompt.catName}&rdquo;</strong> kategorisindeki son ürünü sildin. Kategoriyi de sileyim mi?
+                <span className="block text-xs text-[#2C2623]/65">
+                  Hayır dersen kategori kalır ama içinde ürün olmadığı için canlı sitede görünmez.
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={deletingCatId === lastItemDeletePrompt.catId}
+                  onClick={() =>
+                    executeDeleteCategory({
+                      id: lastItemDeletePrompt.catId,
+                      name_tr: lastItemDeletePrompt.catName,
+                    })
+                  }
+                  className="bg-[#5E2C27] text-[#F7F3EE] px-3 py-1.5 text-xs"
+                >
+                  {deletingCatId === lastItemDeletePrompt.catId ? 'Siliniyor...' : 'Evet, Sil'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLastItemDeletePrompt(null)}
+                  className="border border-[#DFD6CC] px-3 py-1.5 text-xs"
+                >
+                  Hayır, Kalsın
+                </button>
+              </div>
             </div>
           )}
 
@@ -823,6 +1062,71 @@ export default function App() {
             </form>
           )}
 
+          {adminTab === 'categories' && (
+            <section className="border border-[#DFD6CC] bg-[#FAF7F2] p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">Menü Kategorileri</h2>
+                  <p className="text-xs text-[#2C2623]/65 mt-0.5">
+                    Canlı sitede görünmek için kategoride en az 1 yayında ürün bulunmalıdır.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCreatingCat(makeEmptyCategory(categories.length + 1))}
+                  className="bg-[#5E2C27] text-[#F7F3EE] px-4 py-2 text-xs inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Yeni Kategori
+                </button>
+              </div>
+
+              <div className="divide-y divide-[#DFD6CC]">
+                {categories.map((cat) => {
+                  const count = categoryItemCounts[cat.id] || 0;
+                  const availCount = items.filter((it) => it.category_id === cat.id && it.is_available).length;
+                  const isGeneral = cat.id === GENERAL_CAT_ID;
+
+                  return (
+                    <div key={cat.id} className="py-3 flex flex-wrap items-center justify-between gap-4">
+                      <div>
+                        <div className="font-body-serif text-sm flex items-center gap-2">
+                          <span>{cat.name_tr}</span>
+                          <span className="text-xs text-[#2C2623]/55">/ {cat.name_en}</span>
+                          {availCount === 0 && (
+                            <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 border border-[#DFD6CC] text-[#2C2623]/60">
+                              Canlıda Gizli (Ürün Yok)
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-[#2C2623]/60">
+                          Sıra: {cat.sort_order ?? '-'} · Toplam {count} ürün ({availCount} yayında)
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingCat({ ...cat })}
+                          className="border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-1.5 text-xs hover:border-[#5E2C27] inline-flex items-center gap-1"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" /> Düzenle
+                        </button>
+                        {!isGeneral && (
+                          <button
+                            type="button"
+                            onClick={() => requestDeleteCategory(cat)}
+                            className="border border-[#DFD6CC] text-[#5E2C27] px-2.5 py-1.5 text-xs hover:border-[#5E2C27] inline-flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" /> Sil
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           {adminTab === 'menu' && (
             <section className="border border-[#DFD6CC] bg-[#FAF7F2] p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -918,6 +1222,121 @@ export default function App() {
             </section>
           )}
         </main>
+
+        {/* Kategori Ekle / Düzenle Modalı */}
+        {(creatingCat || editingCat) && (() => {
+          const isEdit = !!editingCat;
+          const form = editingCat || creatingCat;
+          const setForm = (next) => (isEdit ? setEditingCat(next) : setCreatingCat(next));
+
+          return (
+            <div
+              className="fixed inset-0 z-50 bg-[#2C2623]/40 backdrop-blur-[2px] flex items-center justify-center p-4"
+              onClick={() => {
+                setCreatingCat(null);
+                setEditingCat(null);
+              }}
+            >
+              <form
+                onClick={(e) => e.stopPropagation()}
+                onSubmit={isEdit ? saveCategory : createCategory}
+                className="w-full max-w-md bg-[#FAF7F2] border border-[#DFD6CC] p-6 space-y-3"
+              >
+                <div className="flex justify-between items-center border-b border-[#DFD6CC] pb-3">
+                  <h3 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">
+                    {isEdit ? 'Kategori Düzenle' : 'Yeni Kategori Ekle'}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreatingCat(null);
+                      setEditingCat(null);
+                    }}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <Field label="Ad (TR)" value={form.name_tr} onChange={(v) => setForm({ ...form, name_tr: v })} />
+                  <Field label="Name (EN)" value={form.name_en} onChange={(v) => setForm({ ...form, name_en: v })} />
+                  <Field label="1. Sütun (TR)" value={form.col1_tr} onChange={(v) => setForm({ ...form, col1_tr: v })} />
+                  <Field label="1st Column (EN)" value={form.col1_en} onChange={(v) => setForm({ ...form, col1_en: v })} />
+                  <Field label="2. Sütun (TR)" placeholder="Opsiyonel" value={form.col2_tr} onChange={(v) => setForm({ ...form, col2_tr: v })} />
+                  <Field label="2nd Column (EN)" placeholder="Optional" value={form.col2_en} onChange={(v) => setForm({ ...form, col2_en: v })} />
+                </div>
+                <div>
+                  <label className="block text-xs mb-1 text-[#2C2623]/70">Sıra</label>
+                  <input
+                    type="number"
+                    className="w-full border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-2 text-sm"
+                    value={form.sort_order ?? 1}
+                    onChange={(e) => setForm({ ...form, sort_order: e.target.value })}
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreatingCat(null);
+                      setEditingCat(null);
+                    }}
+                    className="border border-[#DFD6CC] px-4 py-2 text-xs"
+                  >
+                    İptal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingCat}
+                    className="bg-[#5E2C27] text-[#F7F3EE] px-5 py-2 text-xs inline-flex items-center gap-1.5"
+                  >
+                    <Save className="w-3.5 h-3.5" /> {savingCat ? 'Kaydediliyor...' : 'Kaydet'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          );
+        })()}
+
+        {/* Kategori Silme Onay Modalı */}
+        {pendingCatDelete && (
+          <div
+            className="fixed inset-0 z-50 bg-[#2C2623]/40 backdrop-blur-[2px] flex items-center justify-center p-4"
+            onClick={() => setPendingCatDelete(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-[#FAF7F2] border border-[#DFD6CC] p-6 space-y-4"
+            >
+              <h3 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">Kategori Silme Onayı</h3>
+              <p className="text-sm text-[#2C2623]/85">
+                <strong>&ldquo;{pendingCatDelete.cat.name_tr}&rdquo;</strong> kategorisini silmek istediğine emin misin?
+              </p>
+              {pendingCatDelete.itemCount > 0 && (
+                <div className="border border-[#5E2C27]/40 bg-[#F7F3EE] p-3 text-xs text-[#5E2C27]">
+                  Bu kategoride <strong>{pendingCatDelete.itemCount}</strong> ürün bulunuyor. Silindiğinde bu ürünler{' '}
+                  <strong>&ldquo;Genel&rdquo;</strong> kategorisine taşınacaktır.
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingCatDelete(null)}
+                  className="border border-[#DFD6CC] px-4 py-2 text-xs"
+                >
+                  Vazgeç
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingCatId === pendingCatDelete.cat.id}
+                  onClick={() => executeDeleteCategory(pendingCatDelete.cat)}
+                  className="bg-[#5E2C27] text-[#F7F3EE] px-4 py-2 text-xs"
+                >
+                  {deletingCatId === pendingCatDelete.cat.id ? 'İşleniyor...' : 'Onayla ve Sil'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {creatingItem && (
           <div
@@ -1193,7 +1612,7 @@ export default function App() {
           >
             {lang === 'tr' ? 'Tümü' : 'All'}
           </button>
-          {categories.map((c) => (
+          {visibleCategories.map((c) => (
             <button
               key={c.id}
               onClick={() => setActiveCat(c.id)}
