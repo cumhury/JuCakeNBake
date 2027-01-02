@@ -76,6 +76,29 @@ const DEFAULT_SETTINGS = {
   logo_filter_enabled: true,
 };
 
+function makeEmptyItem(defaultCategoryId = '', nextSortOrder = 1) {
+  return {
+    category_id: defaultCategoryId,
+    name_tr: '',
+    name_en: '',
+    description_tr: '',
+    description_en: '',
+    allergens_tr: '',
+    allergens_en: '',
+    servings_tr: '',
+    servings_en: '',
+    storage_tr: '',
+    storage_en: '',
+    price_single: '',
+    price_whole: '',
+    ask_price: false,
+    is_available: true,
+    sort_order: nextSortOrder,
+    image_url: '',
+    apply_ju_filter: true,
+  };
+}
+
 function Field({ label, value, onChange, placeholder = '', textarea = false, rows = 2 }) {
   return (
     <div>
@@ -133,6 +156,10 @@ export default function App() {
   const [uploadingId, setUploadingId] = useState(null);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
+  const [creatingItem, setCreatingItem] = useState(null);
+  const [savingNewItem, setSavingNewItem] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
 
   useEffect(() => {
     localStorage.setItem('ju_lang', lang);
@@ -155,6 +182,8 @@ export default function App() {
         setOrderModalItem(null);
         setBagOpen(false);
         setEditingItem(null);
+        setCreatingItem(null);
+        setConfirmDeleteId(null);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -196,6 +225,14 @@ export default function App() {
         rows: items.filter((it) => it.category_id === cat.id && it.is_available),
       }));
   }, [categories, items, activeCat]);
+
+  const categoryNameMap = useMemo(() => {
+    const map = {};
+    categories.forEach((c) => {
+      map[c.id] = c.name_tr;
+    });
+    return map;
+  }, [categories]);
 
   const addToBag = (item, cat, variant = 'single') => {
     const label =
@@ -396,12 +433,60 @@ export default function App() {
     }
   };
 
+  const createItem = async (e) => {
+    e.preventDefault();
+    if (!supabase || !creatingItem) return;
+    if (!creatingItem.category_id) {
+      setStatusMsg('Lütfen bir kategori seçin.');
+      return;
+    }
+    if (!creatingItem.name_tr.trim() || !creatingItem.name_en.trim()) {
+      setStatusMsg('TR ve EN ürün adları zorunludur.');
+      return;
+    }
+
+    setSavingNewItem(true);
+    const payload = {
+      category_id: creatingItem.category_id,
+      name_tr: creatingItem.name_tr.trim(),
+      name_en: creatingItem.name_en.trim(),
+      description_tr: creatingItem.description_tr || '',
+      description_en: creatingItem.description_en || '',
+      allergens_tr: creatingItem.allergens_tr || '',
+      allergens_en: creatingItem.allergens_en || '',
+      servings_tr: creatingItem.servings_tr || '',
+      servings_en: creatingItem.servings_en || '',
+      storage_tr: creatingItem.storage_tr || '',
+      storage_en: creatingItem.storage_en || '',
+      price_single: creatingItem.price_single === '' ? null : Number(creatingItem.price_single),
+      price_whole: creatingItem.price_whole === '' ? null : Number(creatingItem.price_whole),
+      ask_price: !!creatingItem.ask_price,
+      is_available: !!creatingItem.is_available,
+      sort_order: Number(creatingItem.sort_order) || items.length + 1,
+      image_url: '',
+      apply_ju_filter: true,
+    };
+
+    const { error } = await supabase.from('menu_items').insert([payload]);
+    setSavingNewItem(false);
+
+    if (error) {
+      setStatusMsg(error.message);
+      return;
+    }
+
+    setStatusMsg(`${payload.name_tr} menüye eklendi.`);
+    setCreatingItem(null);
+    await loadData();
+  };
+
   const saveItemDetails = async (e) => {
     e.preventDefault();
     if (!editingItem) return;
     const { error } = await supabase
       .from('menu_items')
       .update({
+        category_id: editingItem.category_id,
         name_tr: editingItem.name_tr,
         name_en: editingItem.name_en,
         description_tr: editingItem.description_tr || '',
@@ -415,6 +500,7 @@ export default function App() {
         price_single: editingItem.price_single === '' ? null : Number(editingItem.price_single),
         price_whole: editingItem.price_whole === '' ? null : Number(editingItem.price_whole),
         ask_price: !!editingItem.ask_price,
+        is_available: !!editingItem.is_available,
       })
       .eq('id', editingItem.id);
 
@@ -425,6 +511,23 @@ export default function App() {
       setEditingItem(null);
       await loadData();
     }
+  };
+
+  const deleteItem = async (item) => {
+    if (!supabase || !item?.id) return;
+    setDeletingId(item.id);
+    const { error } = await supabase.from('menu_items').delete().eq('id', item.id);
+    setDeletingId(null);
+    setConfirmDeleteId(null);
+
+    if (error) {
+      setStatusMsg(error.message);
+      return;
+    }
+
+    if (editingItem?.id === item.id) setEditingItem(null);
+    await loadData();
+    setStatusMsg(`${item.name_tr} menüden silindi.`);
   };
 
   const removeItemPhoto = async (item) => {
@@ -722,9 +825,18 @@ export default function App() {
 
           {adminTab === 'menu' && (
             <section className="border border-[#DFD6CC] bg-[#FAF7F2] p-6 space-y-4">
-              <h2 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">
-                Menü Ürünleri, Alerjenler, Porsiyon &amp; Fotoğraflar
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">
+                  Menü Ürünleri, Alerjenler, Porsiyon &amp; Fotoğraflar
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setCreatingItem(makeEmptyItem(categories[0]?.id || '', items.length + 1))}
+                  className="bg-[#5E2C27] text-[#F7F3EE] px-4 py-2 text-xs inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Yeni Ürün Ekle
+                </button>
+              </div>
               <div className="divide-y divide-[#DFD6CC]">
                 {items.map((item) => (
                   <div key={item.id} className="py-3 flex flex-wrap items-center justify-between gap-4">
@@ -739,8 +851,16 @@ export default function App() {
                         <div className="w-12 h-12 border border-dashed border-[#DFD6CC]" />
                       )}
                       <div>
-                        <div className="font-body-serif text-sm">{item.name_tr}</div>
+                        <div className="font-body-serif text-sm flex items-center gap-2">
+                          <span>{item.name_tr}</span>
+                          {!item.is_available && (
+                            <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 border border-[#DFD6CC] text-[#2C2623]/60">
+                              Gizli
+                            </span>
+                          )}
+                        </div>
                         <div className="text-xs text-[#2C2623]/60">
+                          {categoryNameMap[item.category_id] ? `${categoryNameMap[item.category_id]} · ` : ''}
                           {item.ask_price ? 'Fiyat sorunuz' : `${item.price_single ?? '-'} TL`}
                           {item.allergens_tr ? ` · ${item.allergens_tr}` : ''}
                         </div>
@@ -764,6 +884,33 @@ export default function App() {
                           onChange={(e) => e.target.files?.[0] && uploadItemPhoto(item, e.target.files[0], true)}
                         />
                       </label>
+                      {confirmDeleteId === item.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={deletingId === item.id}
+                            onClick={() => deleteItem(item)}
+                            className="bg-[#5E2C27] text-[#F7F3EE] px-3 py-1.5 text-xs"
+                          >
+                            {deletingId === item.id ? 'Siliniyor...' : 'Eminim, Sil'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="border border-[#DFD6CC] px-2.5 py-1.5 text-xs"
+                          >
+                            Vazgeç
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(item.id)}
+                          className="border border-[#DFD6CC] text-[#5E2C27] px-2.5 py-1.5 text-xs hover:border-[#5E2C27] inline-flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Sil
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -771,6 +918,94 @@ export default function App() {
             </section>
           )}
         </main>
+
+        {creatingItem && (
+          <div
+            className="fixed inset-0 z-50 bg-[#2C2623]/40 backdrop-blur-[2px] flex items-center justify-center p-4"
+            onClick={() => setCreatingItem(null)}
+          >
+            <form
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={createItem}
+              className="w-full max-w-lg bg-[#FAF7F2] border border-[#DFD6CC] p-6 space-y-3 max-h-[90vh] overflow-y-auto"
+            >
+              <div className="flex justify-between items-center border-b border-[#DFD6CC] pb-3">
+                <h3 className="font-display-caps tracking-widest text-sm text-[#5E2C27]">Yeni Menü Ürünü Ekle</h3>
+                <button type="button" onClick={() => setCreatingItem(null)}><X className="w-4 h-4" /></button>
+              </div>
+              <div>
+                <label className="block text-[11px] uppercase tracking-wider text-[#2C2623]/65 mb-1">Kategori</label>
+                <select
+                  value={creatingItem.category_id}
+                  onChange={(e) => setCreatingItem({ ...creatingItem, category_id: e.target.value })}
+                  className="w-full border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-2 text-sm"
+                >
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name_tr}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <Field label="Ad (TR)" value={creatingItem.name_tr} onChange={(v) => setCreatingItem({ ...creatingItem, name_tr: v })} />
+                <Field label="Name (EN)" value={creatingItem.name_en} onChange={(v) => setCreatingItem({ ...creatingItem, name_en: v })} />
+              </div>
+              <Field label="Açıklama (TR)" value={creatingItem.description_tr} onChange={(v) => setCreatingItem({ ...creatingItem, description_tr: v })} textarea />
+              <Field label="Description (EN)" value={creatingItem.description_en} onChange={(v) => setCreatingItem({ ...creatingItem, description_en: v })} textarea />
+              <div className="grid sm:grid-cols-2 gap-3">
+                <Field label="Alerjenler (TR)" placeholder="Gluten, Süt, Antep fıstığı" value={creatingItem.allergens_tr} onChange={(v) => setCreatingItem({ ...creatingItem, allergens_tr: v })} />
+                <Field label="Allergens (EN)" placeholder="Gluten, Dairy, Pistachio" value={creatingItem.allergens_en} onChange={(v) => setCreatingItem({ ...creatingItem, allergens_en: v })} />
+                <Field label="Porsiyon Rehberi (TR)" placeholder="Bütün: 8–10 kişilik" value={creatingItem.servings_tr} onChange={(v) => setCreatingItem({ ...creatingItem, servings_tr: v })} />
+                <Field label="Servings Guide (EN)" placeholder="Whole: 8–10 servings" value={creatingItem.servings_en} onChange={(v) => setCreatingItem({ ...creatingItem, servings_en: v })} />
+                <Field label="Saklama Notu (TR)" value={creatingItem.storage_tr} onChange={(v) => setCreatingItem({ ...creatingItem, storage_tr: v })} />
+                <Field label="Storage Note (EN)" value={creatingItem.storage_en} onChange={(v) => setCreatingItem({ ...creatingItem, storage_en: v })} />
+              </div>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs mb-1 text-[#2C2623]/70">Tekil Fiyat (TL)</label>
+                  <input
+                    type="number"
+                    className="w-full border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-2 text-sm"
+                    value={creatingItem.price_single}
+                    onChange={(e) => setCreatingItem({ ...creatingItem, price_single: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs mb-1 text-[#2C2623]/70">Bütün Fiyat (TL)</label>
+                  <input
+                    type="number"
+                    className="w-full border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-2 text-sm"
+                    value={creatingItem.price_whole}
+                    onChange={(e) => setCreatingItem({ ...creatingItem, price_whole: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-6">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={!!creatingItem.ask_price}
+                    onChange={(e) => setCreatingItem({ ...creatingItem, ask_price: e.target.checked })}
+                  />
+                  “Fiyat sorunuz” olarak göster
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={!!creatingItem.is_available}
+                    onChange={(e) => setCreatingItem({ ...creatingItem, is_available: e.target.checked })}
+                  />
+                  Menüde yayında
+                </label>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setCreatingItem(null)} className="border border-[#DFD6CC] px-4 py-2 text-xs">İptal</button>
+                <button type="submit" disabled={savingNewItem} className="bg-[#5E2C27] text-[#F7F3EE] px-5 py-2 text-xs inline-flex items-center gap-1.5">
+                  <Plus className="w-3.5 h-3.5" /> {savingNewItem ? 'Ekleniyor...' : 'Menüye Ekle'}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
 
         {editingItem && (
           <div
@@ -805,6 +1040,18 @@ export default function App() {
                   </button>
                 </div>
               )}
+              <div>
+                <label className="block text-[11px] uppercase tracking-wider text-[#2C2623]/65 mb-1">Kategori</label>
+                <select
+                  value={editingItem.category_id || ''}
+                  onChange={(e) => setEditingItem({ ...editingItem, category_id: e.target.value })}
+                  className="w-full border border-[#DFD6CC] bg-[#F7F3EE] px-3 py-2 text-sm"
+                >
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name_tr}</option>
+                  ))}
+                </select>
+              </div>
               <div className="grid sm:grid-cols-2 gap-3">
                 <Field label="Ad (TR)" value={editingItem.name_tr} onChange={(v) => setEditingItem({ ...editingItem, name_tr: v })} />
                 <Field label="Name (EN)" value={editingItem.name_en} onChange={(v) => setEditingItem({ ...editingItem, name_en: v })} />
@@ -839,19 +1086,41 @@ export default function App() {
                   />
                 </div>
               </div>
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={!!editingItem.ask_price}
-                  onChange={(e) => setEditingItem({ ...editingItem, ask_price: e.target.checked })}
-                />
-                “Fiyat sorunuz” olarak göster
-              </label>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setEditingItem(null)} className="border border-[#DFD6CC] px-4 py-2 text-xs">İptal</button>
-                <button type="submit" className="bg-[#5E2C27] text-[#F7F3EE] px-5 py-2 text-xs inline-flex items-center gap-1.5">
-                  <Save className="w-3.5 h-3.5" /> Kaydet
+              <div className="flex flex-wrap gap-6">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={!!editingItem.ask_price}
+                    onChange={(e) => setEditingItem({ ...editingItem, ask_price: e.target.checked })}
+                  />
+                  “Fiyat sorunuz” olarak göster
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={!!editingItem.is_available}
+                    onChange={(e) => setEditingItem({ ...editingItem, is_available: e.target.checked })}
+                  />
+                  Menüde yayında
+                </label>
+              </div>
+              <div className="flex justify-between items-center pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmDeleteId(editingItem.id);
+                    setEditingItem(null);
+                  }}
+                  className="text-xs text-[#5E2C27] underline inline-flex items-center gap-1"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Ürünü Sil
                 </button>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setEditingItem(null)} className="border border-[#DFD6CC] px-4 py-2 text-xs">İptal</button>
+                  <button type="submit" className="bg-[#5E2C27] text-[#F7F3EE] px-5 py-2 text-xs inline-flex items-center gap-1.5">
+                    <Save className="w-3.5 h-3.5" /> Kaydet
+                  </button>
+                </div>
               </div>
             </form>
           </div>
